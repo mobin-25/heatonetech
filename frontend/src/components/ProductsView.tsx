@@ -786,6 +786,11 @@ export default function ProductsView({
                       PET preform heating guidance <ArrowRight className="w-3.5 h-3.5" />
                     </a>
                   )}
+                  {['medium-wave-infrared-heater', 'twin-tube-carbon-infrared-heaters', 'ceramic-infrared-heaters', 'quartz-glass-heating-elements'].includes(viewedProduct.slug) && (
+                    <a href="/applications/thermoforming" className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-orange-400 hover:text-orange-300 ml-5">
+                      Thermoforming heating guidance <ArrowRight className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                 </div>
                 <h3 className="text-lg font-display font-medium text-white mb-6 uppercase tracking-wider">
                   Related Heating Elements

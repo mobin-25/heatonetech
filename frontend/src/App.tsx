@@ -15,6 +15,7 @@ import CallModal from './components/CallModal';
 import AuthModal from './components/AuthModal';
 import HistoryModal from './components/HistoryModal';
 import PetPreformHeatingApplication from './components/PetPreformHeatingApplication';
+import ThermoformingApplication from './components/ThermoformingApplication';
 import { Flame } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -46,6 +47,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>(getInitialTab);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(getInitialProductId);
   const [isPetApplicationPath, setIsPetApplicationPath] = useState(() => window.location.pathname.toLowerCase() === '/applications/pet-preform-heating');
+  const [isThermoformingApplicationPath, setIsThermoformingApplicationPath] = useState(() => window.location.pathname.toLowerCase() === '/applications/thermoforming');
 
   // Dynamic products list from MongoDB
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
@@ -53,6 +55,7 @@ export default function App() {
 
   const handleTabChange = (tab: TabType) => {
     setIsPetApplicationPath(false);
+    setIsThermoformingApplicationPath(false);
     setActiveTab(tab);
     setSelectedProductId(null);
   };
@@ -84,8 +87,9 @@ export default function App() {
     const currentPath = window.location.pathname.toLowerCase();
     const isInfraredCategoryPath = currentPath === '/products/infrared-heaters';
     const isCurrentPetApplicationPath = currentPath === '/applications/pet-preform-heating';
+    const isCurrentThermoformingApplicationPath = currentPath === '/applications/thermoforming';
 
-    if (isCurrentPetApplicationPath && isPetApplicationPath) {
+    if ((isCurrentPetApplicationPath && isPetApplicationPath) || (isCurrentThermoformingApplicationPath && isThermoformingApplicationPath)) {
       return;
     }
 
@@ -107,7 +111,7 @@ export default function App() {
     if (currentPath !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
-  }, [activeTab, selectedProductId, products, loading, isPetApplicationPath]);
+  }, [activeTab, selectedProductId, products, loading, isPetApplicationPath, isThermoformingApplicationPath]);
 
   // Handle browser back/forward buttons (popstate navigation)
   useEffect(() => {
@@ -115,17 +119,25 @@ export default function App() {
       const path = window.location.pathname.toLowerCase();
       if (path === '/applications/pet-preform-heating') {
         setIsPetApplicationPath(true);
+        setIsThermoformingApplicationPath(false);
+        setSelectedProductId(null);
+      } else if (path === '/applications/thermoforming') {
+        setIsPetApplicationPath(false);
+        setIsThermoformingApplicationPath(true);
         setSelectedProductId(null);
       } else if (path === '/contact') {
         setIsPetApplicationPath(false);
+        setIsThermoformingApplicationPath(false);
         setActiveTab('contact');
         setSelectedProductId(null);
       } else if (path === '/admin') {
         setIsPetApplicationPath(false);
+        setIsThermoformingApplicationPath(false);
         setActiveTab('admin');
         setSelectedProductId(null);
       } else if (path.startsWith('/products')) {
         setIsPetApplicationPath(false);
+        setIsThermoformingApplicationPath(false);
         setActiveTab('products');
         const parts = path.split('/');
         if (parts.length > 2 && parts[2]) {
@@ -141,6 +153,7 @@ export default function App() {
         }
       } else {
         setIsPetApplicationPath(false);
+        setIsThermoformingApplicationPath(false);
         setActiveTab('home');
         setSelectedProductId(null);
       }
@@ -511,6 +524,9 @@ export default function App() {
   const renderActiveTabContent = () => {
     if (isPetApplicationPath) {
       return <PetPreformHeatingApplication products={products} onNavigateToTab={(tab) => setActiveTab(tab)} />;
+    }
+    if (isThermoformingApplicationPath) {
+      return <ThermoformingApplication products={products} onNavigateToTab={(tab) => setActiveTab(tab)} />;
     }
 
     switch (activeTab) {
