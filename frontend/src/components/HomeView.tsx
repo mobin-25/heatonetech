@@ -245,15 +245,15 @@ export default function HomeView({ theme = 'dark', onNavigateToProduct, products
           />
 
           {/* Tagline */}
-          <motion.p
+          <motion.h1
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, delay: 0.42, ease: "easeOut" }}
             className="text-orange-500 font-mono text-xs uppercase tracking-[0.25em] mt-3 flex items-center justify-center gap-2"
           >
             <Sparkles className="w-3.5 h-3.5 text-orange-500" />
-            <span>Industrial Heating Solutions Products</span>
-          </motion.p>
+            <span>Industrial Heater Manufacturer in India</span>
+          </motion.h1>
 
           {/* Product pills */}
           <motion.div

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { TabType, Product } from './types';
 import { PRODUCTS } from './data';
 import { getApiUrl } from './utils/api';
+import { Helmet } from 'react-helmet-async';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import HomeView from './components/HomeView';
@@ -491,14 +492,60 @@ export default function App() {
     switch (activeTab) {
       case 'home':
         return (
-          <HomeView
-            theme={theme}
-            products={products}
-            onNavigateToProduct={(productId) => {
-              setSelectedProductId(productId);
-              setActiveTab('products');
-            }}
-          />
+          <>
+            <Helmet>
+              <title>Industrial Heater Manufacturer in India | Heat One Technology</title>
+              <meta name="description" content="Heat One Technology manufactures industrial heaters and heating elements in India, including infrared, band, cartridge, tubular, immersion, and custom heating solutions." />
+              <meta name="keywords" content="heat one technology, industrial heating, thermocouples, heating elements, temperature sensors, heatonetechnology" />
+              <meta name="author" content="Heat One Technology" />
+              <meta name="robots" content="index, follow" />
+              <link rel="canonical" href="https://www.heatonetechnology.live/" />
+              <meta property="og:title" content="Industrial Heater Manufacturer in India | Heat One Technology" />
+              <meta property="og:description" content="Heat One Technology manufactures industrial heaters and heating elements in India, including infrared, band, cartridge, tubular, immersion, and custom heating solutions." />
+              <meta property="og:url" content="https://www.heatonetechnology.live/" />
+              <meta property="og:type" content="website" />
+              <meta property="og:image" content="https://www.heatonetechnology.live/images/logo.webp" />
+              <script type="application/ld+json">
+                {JSON.stringify({
+                  '@context': 'https://schema.org',
+                  '@type': ['Organization', 'LocalBusiness'],
+                  name: 'Heat One Technology',
+                  url: 'https://www.heatonetechnology.live',
+                  logo: 'https://www.heatonetechnology.live/images/logo.webp',
+                  email: 'heatonetechnology@gmail.com',
+                  telephone: ['+91 92217 83525', '+91 87676 55745', '+91 76666 34617'],
+                  address: {
+                    '@type': 'PostalAddress',
+                    streetAddress: 'BUS DEPO, PLOT NO A-342, Rd Number 26, CP Talav, Wagle Industrial Estate',
+                    addressLocality: 'Thane West, Thane',
+                    addressRegion: 'Maharashtra',
+                    postalCode: '400604',
+                    addressCountry: 'IN'
+                  },
+                  sameAs: [
+                    'https://www.instagram.com/heatone.technology/',
+                    'https://in.linkedin.com/company/heat-one-technology'
+                  ]
+                })}
+              </script>
+              <script type="application/ld+json">
+                {JSON.stringify({
+                  '@context': 'https://schema.org',
+                  '@type': 'WebSite',
+                  name: 'Heat One Technology',
+                  url: 'https://www.heatonetechnology.live'
+                })}
+              </script>
+            </Helmet>
+            <HomeView
+              theme={theme}
+              products={products}
+              onNavigateToProduct={(productId) => {
+                setSelectedProductId(productId);
+                setActiveTab('products');
+              }}
+            />
+          </>
         );
       case 'products':
         return (

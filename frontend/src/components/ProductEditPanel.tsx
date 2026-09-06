@@ -7,6 +7,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { Product, ProductSpec } from '../types';
 import { compressImage } from '../utils/imageCompressor';
+import { getApiUrl } from '../utils/api';
 
 interface ProductEditPanelProps {
   product: Product;
@@ -109,24 +110,41 @@ export default function ProductEditPanel({ product, isOpen, onClose, onSave }: P
     onClose();
   };
 
-  // Handle local picture uploads via standard FileReader object URL mapping
+  const uploadToCloudinary = async (imageData: string): Promise<string> => {
+    const response = await fetch(getApiUrl('/api/upload-image'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: imageData }),
+    });
+
+    if (!response.ok) {
+      throw new Error('Cloudinary image upload failed');
+    }
+
+    const data = await response.json();
+    if (!data.url) {
+      throw new Error('Cloudinary did not return an image URL');
+    }
+
+    return data.url;
+  };
+
   const handleLocalImageUpload = (e: React.ChangeEvent<HTMLInputElement>, isPrimary: boolean) => {
     if (isPrimary) {
       const file = e.target.files?.[0];
       if (file) {
         compressImage(file, 550, 550, 0.55)
-          .then(compressedUrl => {
-            setImageUrl(compressedUrl);
-          })
+          .then(uploadToCloudinary)
+          .then(setImageUrl)
           .catch(err => {
-            console.error("Error compressing primary image", err);
+            console.error("Error uploading primary image to Cloudinary", err);
           });
       }
     } else {
       const files = e.target.files;
       if (files && files.length > 0) {
         const compressionPromises = Array.from(files).map((file: any) => {
-          return compressImage(file, 550, 550, 0.55);
+          return compressImage(file, 550, 550, 0.55).then(uploadToCloudinary);
         });
 
         Promise.all(compressionPromises)
@@ -134,7 +152,7 @@ export default function ProductEditPanel({ product, isOpen, onClose, onSave }: P
             setAdditionalImages(prev => [...prev, ...compressedUrls]);
           })
           .catch(err => {
-            console.error("Error compressing extra images", err);
+            console.error("Error uploading extra images to Cloudinary", err);
           });
       }
     }

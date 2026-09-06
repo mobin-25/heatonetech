@@ -63,8 +63,7 @@ const writeSitemap = (productSlugs) => {
   const sitemapUrls = [
     'https://www.heatonetechnology.live/',
     'https://www.heatonetechnology.live/products',
-    'https://www.heatonetechnology.live/contact',
-    'https://www.heatonetechnology.live/admin'
+    'https://www.heatonetechnology.live/contact'
   ];
 
   // De-duplicate slugs
@@ -81,7 +80,7 @@ const writeSitemap = (productSlugs) => {
 ${sitemapUrls.map(url => `  <url>
     <loc>${url}</loc>
     <lastmod>${today}</lastmod>
-    <changefreq>${url.endsWith('/contact') || url.endsWith('/admin') ? 'monthly' : 'weekly'}</changefreq>
+    <changefreq>${url === 'https://www.heatonetechnology.live/' || url === 'https://www.heatonetechnology.live/products' ? 'weekly' : 'monthly'}</changefreq>
     <priority>${url === 'https://www.heatonetechnology.live/' ? '1.0' : url.includes('/products/') ? '0.8' : '0.9'}</priority>
   </url>`).join('\n')}
 </urlset>`;

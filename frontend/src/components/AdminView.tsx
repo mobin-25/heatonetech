@@ -118,10 +118,11 @@ export default function AdminView({
           return data.url;
         }
       }
+      throw new Error(`Cloudinary upload failed with status ${res.status}`);
     } catch (err) {
-      console.warn("Cloudinary backend upload API unreachable, using local fallback", err);
+      console.error("Cloudinary image upload failed", err);
+      throw err;
     }
-    return imageData;
   };
 
   const handleLocalImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {

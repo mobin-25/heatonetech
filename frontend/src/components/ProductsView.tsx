@@ -5,6 +5,7 @@ import { Product } from '../types';
 import { Search, Flame, Cpu, Filter, Info, ShieldCheck, ShoppingCart, Trash2, ArrowRight, ArrowLeft, Calculator, Shield, Zap, Target, Gauge, ChevronLeft, ChevronRight, Sparkles, Image as ImageIcon, Pencil, Maximize2, X, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import ProductEditPanel from './ProductEditPanel';
+import { getProductSeo } from '../utils/productSeo';
 
 // Import newly generated high craftsmanship product assets
 import imgMicaBand from '../assets/images/mica_band_heater_1780916107291.webp';
@@ -21,6 +22,17 @@ import imgImmersionClusterRef from '../assets/images/immersion_cluster_ref_17809
 import imgFinnedAirRef from '../assets/images/finned_air_ref_1780920106330.webp';
 import imgCeramicIrRef from '../assets/images/ceramic_ir_ref_1780921664369.webp';
 import imgBobbinRef from '../assets/images/bobbin_ref_1780921683173.webp';
+
+const getCatalogImageUrl = (url: string, width: number): string => {
+  const uploadMarker = '/image/upload/';
+  const uploadIndex = url.indexOf(uploadMarker);
+
+  if (uploadIndex === -1 || !url.includes('res.cloudinary.com')) {
+    return url;
+  }
+
+  return `${url.slice(0, uploadIndex + uploadMarker.length)}f_auto,q_auto,w_${width},c_limit/${url.slice(uploadIndex + uploadMarker.length)}`;
+};
 
 export const BROCHURE_PRODUCTS: Product[] = PRODUCTS;
 
@@ -91,7 +103,7 @@ export default function ProductsView({
 
   const viewedProduct = viewedProductRaw
     ? (ALL_PRODUCTS.find(p => p.id === viewedProductRaw.id) || viewedProductRaw)
-    : null;
+    : (activeProductId ? ALL_PRODUCTS.find(p => p.id === activeProductId) || null : null);
 
   // Track state for our custom workspace editor panel
   const [isEditPanelOpen, setIsEditPanelOpen] = useState(false);
@@ -252,36 +264,34 @@ export default function ProductsView({
 
   // Generate product slug for canonical URL and metadata
   const productSlug = viewedProduct ? (viewedProduct.slug || '').trim().toLowerCase() : '';
+  const productSeo = viewedProduct ? getProductSeo(viewedProduct) : null;
 
-  // Helper to format absolute image URL for Search Console schema validation
-  const getSchemaImageUrl = (product: Product): string => {
-    let img = product.imageUrl || '';
-    if (img.startsWith('data:image/') || !img) {
-      const fallbackImages: Record<string, string> = {
-        infrared: 'https://www.heatonetechnology.live/images/infrared_quartz_heater_1780916164777.webp',
-        ceramic: 'https://www.heatonetechnology.live/images/ceramic_band_ref_1780920035217.webp',
-        'quartz-tubes': 'https://www.heatonetechnology.live/images/infrared_quartz_heater_1780916164777.webp',
-        'tubular-heaters': 'https://www.heatonetechnology.live/images/finned_air_ref_1780920106330.webp',
-        ovens: 'https://www.heatonetechnology.live/images/glowing_heater_banner_1780912353211.webp'
-      };
-      return fallbackImages[product.category] || fallbackImages.infrared;
+  // Only expose crawlable public image URLs to search engines and social crawlers.
+  const getPublicImageUrl = (imageUrl?: string): string | null => {
+    const image = imageUrl?.trim() || '';
+    if (!image || image.startsWith('data:') || image.startsWith('blob:')) {
+      return null;
     }
-    if (img.startsWith('/')) {
-      return `https://www.heatonetechnology.live${img}`;
+    if (/^https:\/\//i.test(image)) {
+      return image;
     }
-    if (img.includes('assets/')) {
-      const cleanPath = img.replace(/^(\.\.\/)+/, '').replace(/^src\//, '');
-      return `https://www.heatonetechnology.live/${cleanPath}`;
+    if (image.startsWith('/images/')) {
+      return `https://www.heatonetechnology.live${image}`;
     }
-    return img;
+    if (image.startsWith('/src/assets/images/')) {
+      return `https://www.heatonetechnology.live${image.replace('/src/assets/images/', '/images/')}`;
+    }
+    return null;
   };
+
+  const productSchemaImage = viewedProduct ? getPublicImageUrl(viewedProduct.imageUrl) : null;
 
   // Dynamic Product JSON-LD schema
   const productSchema = viewedProduct ? {
     "@context": "https://schema.org",
     "@type": "Product",
     "name": viewedProduct.name,
-    "image": [getSchemaImageUrl(viewedProduct)],
+    ...(productSchemaImage ? { "image": [productSchemaImage] } : {}),
     "description": viewedProduct.description,
     "brand": {
       "@type": "Brand",
@@ -291,28 +301,7 @@ export default function ProductsView({
       "@type": "Organization",
       "name": "Heat One Technology"
     },
-    "url": `https://www.heatonetechnology.live/products/${productSlug}`,
-    "aggregateRating": {
-      "@type": "AggregateRating",
-      "ratingValue": "4.9",
-      "reviewCount": "18",
-      "bestRating": "5",
-      "worstRating": "1"
-    },
-    "review": {
-      "@type": "Review",
-      "reviewRating": {
-        "@type": "Rating",
-        "ratingValue": "5",
-        "bestRating": "5",
-        "worstRating": "1"
-      },
-      "author": {
-        "@type": "Organization",
-        "name": "Industrial Processing Corp"
-      },
-      "reviewBody": `High-quality B2B heating equipment. The ${viewedProduct.name} from Heat One Technology performs exceptionally well under high thermal loads and offers excellent durability.`
-    }
+    "url": `https://www.heatonetechnology.live/products/${productSlug}`
   } : null;
 
   // Breadcrumb schema
@@ -373,29 +362,26 @@ export default function ProductsView({
         </Helmet>
       ) : viewedProduct ? (
         <Helmet>
-          <title>{`${viewedProduct.name} Manufacturer in India | Heat One Technology`}</title>
-          <meta
-            name="description"
-            content={`Heat One Technology manufactures ${viewedProduct.name} for industrial heating applications. ${viewedProduct.description} Custom sizes and specifications available.`}
-          />
+          <title>{productSeo?.title}</title>
+          <meta name="description" content={productSeo?.description} />
           <meta
             name="keywords"
-            content={`${viewedProduct.name.toLowerCase()}, industrial heater manufacturer, heat one technology, thane, india`}
+            content={[productSeo?.primaryKeyword, ...(productSeo?.secondaryKeywords || [])].join(', ')}
           />
           <link rel="canonical" href={`https://www.heatonetechnology.live/products/${productSlug}`} />
           <meta name="robots" content="index, follow" />
 
           {/* Open Graph Tags */}
-          <meta property="og:title" content={`${viewedProduct.name} Manufacturer in India | Heat One Technology`} />
-          <meta property="og:description" content={viewedProduct.description} />
+          <meta property="og:title" content={productSeo?.title} />
+          <meta property="og:description" content={productSeo?.description} />
           <meta property="og:url" content={`https://www.heatonetechnology.live/products/${productSlug}`} />
           <meta property="og:type" content="product" />
-          {viewedProduct.imageUrl && <meta property="og:image" content={viewedProduct.imageUrl} />}
+          <meta property="og:image" content={getPublicImageUrl(viewedProduct.imageUrl) || 'https://www.heatonetechnology.live/images/logo.webp'} />
 
           {/* Twitter Card Tags */}
-          <meta name="twitter:title" content={`${viewedProduct.name} Manufacturer in India | Heat One Technology`} />
-          <meta name="twitter:description" content={viewedProduct.description} />
-          {viewedProduct.imageUrl && <meta name="twitter:image" content={viewedProduct.imageUrl} />}
+          <meta name="twitter:title" content={productSeo?.title} />
+          <meta name="twitter:description" content={productSeo?.description} />
+          <meta name="twitter:image" content={getPublicImageUrl(viewedProduct.imageUrl) || 'https://www.heatonetechnology.live/images/logo.webp'} />
 
           {/* Product & Breadcrumb Schemas */}
           <script type="application/ld+json">
@@ -424,6 +410,7 @@ export default function ProductsView({
           <meta property="og:description" content="Manufacturer of Quartz Tube Heaters, Ceramic Band Heaters, Infrared Heaters, Tubular Heaters, Cartridge Heaters, Bobbin Heaters and Industrial Heating Solutions in India." />
           <meta property="og:url" content="https://www.heatonetechnology.live/products" />
           <meta property="og:type" content="website" />
+          <meta property="og:image" content="https://www.heatonetechnology.live/images/logo.webp" />
 
           {/* ItemList Schema */}
           <script type="application/ld+json">
@@ -696,7 +683,7 @@ export default function ProductsView({
                       <span>Calibrated Industrial Emitter</span>
                     </div>
                     <h1 className="text-2xl sm:text-4xl font-display font-medium text-white tracking-tight leading-tight uppercase">
-                      {viewedProduct.name}
+                      {productSeo?.h1}
                     </h1>
                     <p className="text-zinc-400 text-sm font-semibold tracking-wide uppercase mt-1">
                       {viewedProduct.subtitle}
@@ -789,8 +776,13 @@ export default function ProductsView({
                   {(() => {
                     const matchedCat = ALL_PRODUCTS.filter(p => p.id !== viewedProduct.id && (p.category === viewedProduct.category || !viewedProduct.category));
                     const otherCats = ALL_PRODUCTS.filter(p => p.id !== viewedProduct.id && p.category !== viewedProduct.category);
-                    const combined = [...matchedCat, ...otherCats].slice(0, 3);
-                    return combined.map((rp) => {
+                    const curated = (productSeo?.relatedSlugs || [])
+                      .map(slug => ALL_PRODUCTS.find(product => product.slug === slug))
+                      .filter(Boolean) as Product[];
+                    const combined = curated.length > 0
+                      ? curated.slice(0, 3)
+                      : [...matchedCat, ...otherCats].slice(0, 3);
+                    return combined.map((rp, index) => {
                       return (
                         <a
                           key={rp.id}
@@ -809,7 +801,7 @@ export default function ProductsView({
                           <div>
                             <div className="aspect-video w-full bg-zinc-950 rounded-lg overflow-hidden border border-zinc-900 flex items-center justify-center mb-4">
                               {rp.imageUrl ? (
-                                <img src={rp.imageUrl} alt={rp.name} className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-500" referrerPolicy="no-referrer" loading="lazy" />
+                                <img src={getCatalogImageUrl(rp.imageUrl, 640)} alt={rp.name} className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-500" referrerPolicy="no-referrer" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
                               ) : (
                                 <ImageIcon className="w-6 h-6 text-zinc-850" />
                               )}
@@ -835,55 +827,46 @@ export default function ProductsView({
               {/* DYNAMIC SEO SECTION */}
               <section className="mt-16 pt-12 border-t border-zinc-900/60" id="single-product-seo-content">
                 <h2 className="text-xl md:text-2xl font-display font-medium text-white mb-6 uppercase tracking-wide">
-                  Comprehensive Technical Analysis: {viewedProduct.name}
+                  {productSeo?.h1} Specifications and Applications
                 </h2>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-zinc-400 text-xs md:text-sm leading-relaxed text-left">
                   <div className="space-y-4">
-                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-bold">Product Overview & Design</h3>
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-bold">What This Product Is</h3>
                     <p className="text-justify">
-                      The <strong>{viewedProduct.name}</strong> manufactured by Heat One Technology is engineered to meet the stringent demands of modern industrial environments. {viewedProduct.description} In addition, {viewedProduct.longDescription || ''} This system is constructed using high-quality components, providing exceptional heat transfer efficiency and stable long-term operations even under continuous load.
+                      {viewedProduct.description}
                     </p>
-                    <p className="text-justify">
-                      Key design features of this unit include:
-                    </p>
+                    {viewedProduct.longDescription && (
+                      <p className="text-justify">{viewedProduct.longDescription}</p>
+                    )}
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-bold pt-2">Available Configurations</h3>
                     <ul className="list-disc pl-5 space-y-1.5 text-zinc-350 text-justify">
-                      {(viewedProduct.features || []).map((feat, idx) => (
-                        <li key={idx}><strong>{feat}:</strong> Carefully calibrated to improve thermal output and prevent operational element burn-out.</li>
+                      {Object.entries(viewedProduct.specifications || {}).filter(([, value]) => value).map(([label, value]) => (
+                        <li key={label}><strong>{label.replace(/([A-Z])/g, ' $1')}:</strong> {value}</li>
                       ))}
-                      {viewedProduct.specifications?.maxTemperature && (
-                        <li><strong>Thermal Endurance:</strong> Capable of withstanding peak operating conditions up to {viewedProduct.specifications.maxTemperature}.</li>
-                      )}
-                      {viewedProduct.specifications?.material && (
-                        <li><strong>Material Integrity:</strong> Built from premium sheathing and core elements like {viewedProduct.specifications.material}.</li>
-                      )}
                     </ul>
-                    <p className="text-justify">
-                      By utilizing advanced insulation materials (such as magnesium oxide or high-grade ceramic tiles), Heat One Technology ensures that thermal energy is focused precisely where it is required, drastically reducing heat dissipation into the surrounding workspace.
-                    </p>
                   </div>
 
                   <div className="space-y-4">
-                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-bold">Industrial Applications & Deployments</h3>
-                    <p className="text-justify">
-                      The application spectrum of our industrial <strong>{viewedProduct.name}</strong> covers multiple sectors. It is extensively deployed in:
-                    </p>
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-bold">Selection Considerations</h3>
+                    <p className="text-justify">{productSeo?.selectionGuidance}</p>
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-bold pt-2">Typical Applications</h3>
                     <ul className="list-disc pl-5 space-y-1.5 text-zinc-350 text-justify">
                       {(viewedProduct.applications || []).map((app, idx) => (
-                        <li key={idx}><strong>{app}:</strong> Optimized for fast curing, drying, or processing cycles under strict safety guidelines.</li>
+                        <li key={idx}>{app}</li>
                       ))}
                     </ul>
-                    <p className="text-justify">
-                      Whether utilized in plastic extrusion nozzle zones, paint curing ducts, chemical reactors, or high-pressure boilers, our elements offer consistent thermal distribution. This helps manufacturers maintain precise process temperatures, improving overall batch quality and lowering scrap rates.
-                    </p>
-                    
-                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-bold pt-2">Customization Options & Manufacturing Capabilities</h3>
-                    <p className="text-justify">
-                      At Heat One Technology, we understand that standard thermal elements do not fit every machine configuration. Therefore, we offer extensive customization. Clients can specify exact physical dimensions, terminal setups (screw terminals, flexible lead wires, or plug connectors), and performance options.
-                    </p>
-                    <p className="text-justify">
-                      Our manufacturing facility in Thane, India, utilizes state-of-the-art winding machines, swaging systems, and diagnostic chambers to build elements calibrated to {viewedProduct.specifications?.power || 'custom outputs'} and operating on {viewedProduct.specifications?.voltage || 'various industrial phases'}. Each unit undergoes rigorous resistance and insulation tests to ensure maximum durability, reliability, and safety prior to shipment.
-                    </p>
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-bold pt-2">Related Products</h3>
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">
+                      {(productSeo?.relatedSlugs || []).map(slug => {
+                        const related = ALL_PRODUCTS.find(product => product.slug === slug);
+                        return related ? (
+                          <a key={related.id} href={`/products/${related.slug}`} className="text-orange-400 hover:text-orange-300 underline underline-offset-2">
+                            {related.name}
+                          </a>
+                        ) : null;
+                      })}
+                    </div>
                   </div>
                 </div>
               </section>
@@ -1007,7 +990,7 @@ export default function ProductsView({
             style={{ scrollbarWidth: 'none', msOverflowStyle: 'none', WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
             id="brochure-scroll-row"
           >
-            {ALL_PRODUCTS.map((prod) => {
+            {ALL_PRODUCTS.map((prod, index) => {
               const isSelected = selectedProductDetails?.id === prod.id || viewedProduct?.id === prod.id;
               
               return (
@@ -1036,11 +1019,13 @@ export default function ProductsView({
                   <div className="relative h-44 w-full bg-zinc-950 overflow-hidden flex items-center justify-center border-b border-zinc-900">
                     {prod.imageUrl ? (
                       <img 
-                        src={prod.imageUrl} 
+                        src={getCatalogImageUrl(prod.imageUrl, 640)} 
                         alt={prod.name}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
-                        loading="lazy"
+                        loading={index < 3 ? 'eager' : 'lazy'}
+                        fetchPriority={index < 2 ? 'high' : 'auto'}
+                        decoding="async"
                       />
                     ) : (
                       <div className="text-zinc-650 flex flex-col items-center gap-1">
@@ -1174,7 +1159,7 @@ export default function ProductsView({
                 <p className="text-sm text-zinc-400">No thermal products match the active specifications filters.</p>
               </div>
             ) : (
-              filteredProducts.map((product) => {
+              filteredProducts.map((product, index) => {
                 const isSelected = selectedProductDetails?.id === product.id || viewedProduct?.id === product.id;
                 const isInCart = quoteCart.some(item => item.id === product.id);
 
@@ -1203,7 +1188,7 @@ export default function ProductsView({
                       {/* Product Thumbnail */}
                       <div className="w-24 h-20 bg-zinc-950 rounded-lg border border-zinc-900 overflow-hidden flex items-center justify-center shrink-0">
                         {product.imageUrl ? (
-                          <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" loading="lazy" />
+                          <img src={getCatalogImageUrl(product.imageUrl, 192)} alt={product.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" loading={index < 3 ? 'eager' : 'lazy'} fetchPriority={index < 2 ? 'high' : 'auto'} decoding="async" />
                         ) : (
                           <ImageIcon className="w-6 h-6 text-zinc-750" />
                         )}
