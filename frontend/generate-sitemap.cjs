@@ -64,7 +64,8 @@ const writeSitemap = (productSlugs) => {
     'https://www.heatonetechnology.live/',
     'https://www.heatonetechnology.live/products',
     'https://www.heatonetechnology.live/products/infrared-heaters',
-    'https://www.heatonetechnology.live/contact'
+    'https://www.heatonetechnology.live/contact',
+    'https://www.heatonetechnology.live/applications/pet-preform-heating'
   ];
 
   // De-duplicate slugs
@@ -82,7 +83,7 @@ ${sitemapUrls.map(url => `  <url>
     <loc>${url}</loc>
     <lastmod>${today}</lastmod>
     <changefreq>${url === 'https://www.heatonetechnology.live/' || url === 'https://www.heatonetechnology.live/products' ? 'weekly' : 'monthly'}</changefreq>
-    <priority>${url === 'https://www.heatonetechnology.live/' ? '1.0' : url === 'https://www.heatonetechnology.live/products/infrared-heaters' ? '0.85' : url.includes('/products/') ? '0.8' : '0.9'}</priority>
+    <priority>${url === 'https://www.heatonetechnology.live/' ? '1.0' : url === 'https://www.heatonetechnology.live/products/infrared-heaters' ? '0.85' : url === 'https://www.heatonetechnology.live/applications/pet-preform-heating' ? '0.85' : url.includes('/products/') ? '0.8' : '0.9'}</priority>
   </url>`).join('\n')}
 </urlset>`;
 

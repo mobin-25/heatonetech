@@ -117,6 +117,9 @@ export default function InfraredHeatersCategory({ products, onSelectProductId, o
               <a href="/contact" onClick={() => onNavigateToTab?.('contact')} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-orange-600 text-sm font-semibold text-white hover:bg-orange-500 transition-colors">
                 Request infrared guidance <MessageSquare className="w-4 h-4" />
               </a>
+              <a href="/applications/pet-preform-heating" className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-zinc-200 hover:border-orange-500 hover:text-orange-400 transition-colors">
+                PET preform heating guidance <ArrowRight className="w-4 h-4" />
+              </a>
             </div>
           </header>
 

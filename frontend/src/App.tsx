@@ -14,6 +14,7 @@ import SearchModal from './components/SearchModal';
 import CallModal from './components/CallModal';
 import AuthModal from './components/AuthModal';
 import HistoryModal from './components/HistoryModal';
+import PetPreformHeatingApplication from './components/PetPreformHeatingApplication';
 import { Flame } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -44,12 +45,14 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<TabType>(getInitialTab);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(getInitialProductId);
+  const [isPetApplicationPath, setIsPetApplicationPath] = useState(() => window.location.pathname.toLowerCase() === '/applications/pet-preform-heating');
 
   // Dynamic products list from MongoDB
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
   const [loading, setLoading] = useState(true);
 
   const handleTabChange = (tab: TabType) => {
+    setIsPetApplicationPath(false);
     setActiveTab(tab);
     setSelectedProductId(null);
   };
@@ -80,6 +83,11 @@ export default function App() {
 
     const currentPath = window.location.pathname.toLowerCase();
     const isInfraredCategoryPath = currentPath === '/products/infrared-heaters';
+    const isCurrentPetApplicationPath = currentPath === '/applications/pet-preform-heating';
+
+    if (isCurrentPetApplicationPath && isPetApplicationPath) {
+      return;
+    }
 
     // If we're on the products tab, and the URL has an unrecognized slug, 
     // keep the current URL so we can show the "Product Not Found" screen.
@@ -99,19 +107,25 @@ export default function App() {
     if (currentPath !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
-  }, [activeTab, selectedProductId, products, loading]);
+  }, [activeTab, selectedProductId, products, loading, isPetApplicationPath]);
 
   // Handle browser back/forward buttons (popstate navigation)
   useEffect(() => {
     const handlePopState = () => {
       const path = window.location.pathname.toLowerCase();
-      if (path === '/contact') {
+      if (path === '/applications/pet-preform-heating') {
+        setIsPetApplicationPath(true);
+        setSelectedProductId(null);
+      } else if (path === '/contact') {
+        setIsPetApplicationPath(false);
         setActiveTab('contact');
         setSelectedProductId(null);
       } else if (path === '/admin') {
+        setIsPetApplicationPath(false);
         setActiveTab('admin');
         setSelectedProductId(null);
       } else if (path.startsWith('/products')) {
+        setIsPetApplicationPath(false);
         setActiveTab('products');
         const parts = path.split('/');
         if (parts.length > 2 && parts[2]) {
@@ -126,6 +140,7 @@ export default function App() {
           setSelectedProductId(null);
         }
       } else {
+        setIsPetApplicationPath(false);
         setActiveTab('home');
         setSelectedProductId(null);
       }
@@ -494,6 +509,10 @@ export default function App() {
 
   // Switch rendered tabs body
   const renderActiveTabContent = () => {
+    if (isPetApplicationPath) {
+      return <PetPreformHeatingApplication products={products} onNavigateToTab={(tab) => setActiveTab(tab)} />;
+    }
+
     switch (activeTab) {
       case 'home':
         return (

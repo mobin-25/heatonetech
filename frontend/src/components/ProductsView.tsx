@@ -781,6 +781,11 @@ export default function ProductsView({
                   <a href="/products/infrared-heaters" className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-orange-400 hover:text-orange-300">
                     Explore infrared heating solutions <ArrowRight className="w-3.5 h-3.5" />
                   </a>
+                  {viewedProduct.slug === 'short-wave-infrared-heaters' && (
+                    <a href="/applications/pet-preform-heating" className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-orange-400 hover:text-orange-300 ml-5">
+                      PET preform heating guidance <ArrowRight className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                 </div>
                 <h3 className="text-lg font-display font-medium text-white mb-6 uppercase tracking-wider">
                   Related Heating Elements
@@ -902,6 +907,9 @@ export default function ProductsView({
             <h1 className="text-3xl md:text-5xl font-display font-medium text-white uppercase tracking-tight">
               Product Specifications Catalog
             </h1>
+            <a href="/applications/pet-preform-heating" className="inline-flex items-center gap-2 mt-4 text-sm text-orange-400 hover:text-orange-300">
+              PET preform heating guidance <ArrowRight className="w-4 h-4" />
+            </a>
             <div className="h-0.5 w-16 bg-orange-500 mt-3" />
           </div>
 

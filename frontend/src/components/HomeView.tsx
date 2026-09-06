@@ -413,6 +413,10 @@ export default function HomeView({ theme = 'dark', onNavigateToProduct, products
               </div>
             </div>
           </div>
+          <a href="/applications/pet-preform-heating" className="inline-flex items-center gap-2 mt-6 text-sm text-orange-400 hover:text-orange-300">
+            Infrared heating for PET preform processing
+            <ChevronRight className="w-4 h-4" />
+          </a>
         </motion.div>
       </section>
 
