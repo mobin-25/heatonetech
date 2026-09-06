@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Product, Inquiry } from '../types';
 import { MapPin, Mail, Phone, Clock, FileText, User, Building2, Send, History, Compass, CheckCircle, Lock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { Helmet } from 'react-helmet-async';
 import OtpVerificationModal from './OtpVerificationModal';
 import { getApiUrl } from '../utils/api';
 
@@ -298,7 +299,44 @@ export default function ContactView({
   };
 
   return (
-    <div className="bg-[#060608] min-h-screen text-zinc-100 py-16 px-4 md:px-8" id="contact-view-container">
+    <>
+      <Helmet>
+        <title>Contact Heat One Technology | Industrial Heater Manufacturer in India</title>
+        <meta
+          name="description"
+          content="Contact Heat One Technology for industrial heaters, infrared heating solutions, heating elements, custom heating requirements, and technical product inquiries."
+        />
+        <link rel="canonical" href="https://www.heatonetechnology.live/contact" />
+        <meta name="robots" content="index, follow" />
+        <meta property="og:title" content="Contact Heat One Technology | Industrial Heater Manufacturer in India" />
+        <meta property="og:description" content="Contact Heat One Technology for industrial heaters, infrared heating solutions, heating elements, custom heating requirements, and technical product inquiries." />
+        <meta property="og:url" content="https://www.heatonetechnology.live/contact" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://www.heatonetechnology.live/images/logo.webp" />
+        <meta name="twitter:title" content="Contact Heat One Technology | Industrial Heater Manufacturer in India" />
+        <meta name="twitter:description" content="Contact Heat One Technology for industrial heaters, infrared heating solutions, heating elements, custom heating requirements, and technical product inquiries." />
+        <meta name="twitter:image" content="https://www.heatonetechnology.live/images/logo.webp" />
+        <script type="application/ld+json">
+          {JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'ContactPage',
+            name: 'Contact Heat One Technology',
+            url: 'https://www.heatonetechnology.live/contact',
+            description: 'Contact Heat One Technology for industrial heating products, custom heating requirements, and technical inquiries.'
+          })}
+        </script>
+        <script type="application/ld+json">
+          {JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.heatonetechnology.live/' },
+              { '@type': 'ListItem', position: 2, name: 'Contact', item: 'https://www.heatonetechnology.live/contact' }
+            ]
+          })}
+        </script>
+      </Helmet>
+      <div className="bg-[#060608] min-h-screen text-zinc-100 py-16 px-4 md:px-8" id="contact-view-container">
       <div className="max-w-7xl mx-auto">
         
         {/* Title */}
@@ -308,8 +346,15 @@ export default function ContactView({
             <span>Thane Manufacturing Division</span>
           </div>
           <h1 className="text-3xl md:text-5xl font-display font-medium text-white uppercase tracking-tight">
-            Contact & Quote Desks
+            Contact Heat One Technology
           </h1>
+          <p className="text-zinc-300 text-sm md:text-base leading-relaxed max-w-3xl mt-5">
+            Contact our team about industrial heaters, infrared heating solutions, heating elements, custom heating requirements, and technical or product inquiries. You can also review the product catalog before submitting your request.
+          </p>
+          <div className="flex flex-wrap gap-4 mt-5 text-sm">
+            <a href="/products" className="text-orange-400 hover:text-orange-300 underline underline-offset-4">Explore industrial heating products</a>
+            <a href="/products/infrared-heaters" className="text-orange-400 hover:text-orange-300 underline underline-offset-4">Explore infrared heating solutions</a>
+          </div>
           <div className="h-0.5 w-16 bg-orange-500 mt-3" />
         </div>
 
@@ -740,5 +785,6 @@ export default function ContactView({
         )}
       </AnimatePresence>
     </div>
+    </>
   );
 }
