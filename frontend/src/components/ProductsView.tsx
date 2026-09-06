@@ -6,6 +6,7 @@ import { Search, Flame, Cpu, Filter, Info, ShieldCheck, ShoppingCart, Trash2, Ar
 import { motion, AnimatePresence } from 'motion/react';
 import ProductEditPanel from './ProductEditPanel';
 import { getProductSeo } from '../utils/productSeo';
+import InfraredHeatersCategory from './InfraredHeatersCategory';
 
 // Import newly generated high craftsmanship product assets
 import imgMicaBand from '../assets/images/mica_band_heater_1780916107291.webp';
@@ -346,6 +347,7 @@ export default function ProductsView({
   } : null;
 
   const path = window.location.pathname.toLowerCase();
+  const isInfraredCategoryPath = path === '/products/infrared-heaters';
   const requestedSlug = path.startsWith('/products/') && path !== '/products' && path !== '/products/'
     ? path.replace('/products/', '')
     : '';
@@ -353,7 +355,7 @@ export default function ProductsView({
 
   return (
     <>
-      {isProductNotFound ? (
+      {isInfraredCategoryPath ? null : isProductNotFound ? (
         <Helmet>
           <title>Product Not Found | Heat One Technology</title>
           <meta name="description" content="The requested industrial heating element was not found in our catalog." />
@@ -421,7 +423,13 @@ export default function ProductsView({
       <div className="bg-[#060608] min-h-screen text-zinc-100 py-16 px-4 md:px-8" id="products-view-container">
       <div className="max-w-7xl mx-auto">
         <AnimatePresence mode="wait">
-          {isProductNotFound ? (
+          {isInfraredCategoryPath ? (
+            <InfraredHeatersCategory
+              products={ALL_PRODUCTS}
+              onSelectProductId={onSelectProductId}
+              onNavigateToTab={onNavigateToTab}
+            />
+          ) : isProductNotFound ? (
             <motion.div
               key="not-found-screen"
               initial={{ opacity: 0, y: 15 }}
@@ -769,6 +777,11 @@ export default function ProductsView({
 
               {/* RELATED PRODUCTS */}
               <div className="mt-16 pt-12 border-t border-zinc-900/60" id="related-products-section">
+                <div className="mb-6">
+                  <a href="/products/infrared-heaters" className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-orange-400 hover:text-orange-300">
+                    Explore infrared heating solutions <ArrowRight className="w-3.5 h-3.5" />
+                  </a>
+                </div>
                 <h3 className="text-lg font-display font-medium text-white mb-6 uppercase tracking-wider">
                   Related Heating Elements
                 </h3>

@@ -79,6 +79,7 @@ export default function App() {
     }
 
     const currentPath = window.location.pathname.toLowerCase();
+    const isInfraredCategoryPath = currentPath === '/products/infrared-heaters';
 
     // If we're on the products tab, and the URL has an unrecognized slug, 
     // keep the current URL so we can show the "Product Not Found" screen.
@@ -86,6 +87,10 @@ export default function App() {
       currentPath !== '/products' &&
       currentPath !== '/products/' &&
       !products.some(p => p.slug === currentPath.replace('/products/', ''));
+
+    if (activeTab === 'products' && isInfraredCategoryPath && !selectedProductId) {
+      return;
+    }
 
     if (activeTab === 'products' && isInvalidSlug && !selectedProductId) {
       return;
