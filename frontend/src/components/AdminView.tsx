@@ -10,15 +10,17 @@ import { PRODUCTS } from '../data';
 import { BROCHURE_PRODUCTS } from './ProductsView';
 import { compressImage } from '../utils/imageCompressor';
 import { getApiUrl } from '../utils/api';
+import { getCatalogImageUrl, resolveProductImageUrl } from '../utils/imageUrl';
 
 interface AdminViewProps {
   products: Product[];
-  onAddProduct: (product: Product) => void;
-  onUpdateProduct: (product: Product) => void;
+  onAddProduct: (product: Product) => Promise<boolean | void> | void;
+  onUpdateProduct: (product: Product) => Promise<boolean | void> | void;
   onDeleteProduct: (productId: string) => void;
   onResetProducts: () => void;
   onLogout: () => void;
   onUpdateProductDetail?: (productId: string, updatedProduct: Product) => void;
+  onEnsureProductGallery?: (productId: string) => void;
   onReorderProducts?: (productIds: string[]) => Promise<void>;
   storageError?: string | null;
   onClearStorageError?: () => void;
@@ -29,13 +31,13 @@ type AdminTabType = 'queries' | 'products' | 'users';
 
 // Available pre-generated images for easier setup
 const PRESET_IMAGES = [
-  { label: 'Ceramic Infrared Emitter', value: '/src/assets/images/ceramic_ir_ref_1780921664369.webp' },
-  { label: 'Ceramic Bobbin Heater', value: '/src/assets/images/bobbin_ref_1780921683173.webp' },
-  { label: 'Ceramic Band Heater', value: '/src/assets/images/ceramic_band_ref_1780920035217.webp' },
-  { label: 'Tubular Finned Heater', value: '/src/assets/images/finned_air_ref_1780920106330.webp' },
-  { label: 'Immersion Heater Cluster', value: '/src/assets/images/immersion_cluster_ref_1780920087508.webp' },
-  { label: 'Cartridge Heating Pencil', value: '/src/assets/images/cartridge_heater_1780916136779.webp' },
-  { label: 'Generic Metallic Quartz', value: '/src/assets/images/infrared_quartz_heater_1780916164777.webp' },
+  { label: 'Ceramic Infrared Emitter', value: '/images/ceramic_ir_ref_1780921664369.webp' },
+  { label: 'Ceramic Bobbin Heater', value: '/images/bobbin_ref_1780921683173.webp' },
+  { label: 'Ceramic Band Heater', value: '/images/ceramic_band_ref_1780920035217.webp' },
+  { label: 'Tubular Finned Heater', value: '/images/finned_air_ref_1780920106330.webp' },
+  { label: 'Immersion Heater Cluster', value: '/images/immersion_cluster_ref_1780920087508.webp' },
+  { label: 'Cartridge Heating Pencil', value: '/images/cartridge_heater_1780916136779.webp' },
+  { label: 'Generic Metallic Quartz', value: '/images/infrared_quartz_heater_1780916164777.webp' },
 ];
 
 export default function AdminView({
@@ -46,6 +48,7 @@ export default function AdminView({
   onResetProducts,
   onLogout,
   onUpdateProductDetail,
+  onEnsureProductGallery,
   onReorderProducts,
   storageError = null,
   onClearStorageError,
@@ -103,6 +106,9 @@ export default function AdminView({
   };
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const uploadToCloudinaryCdn = async (imageData: string): Promise<string> => {
     try {
@@ -118,7 +124,8 @@ export default function AdminView({
           return data.url;
         }
       }
-      throw new Error(`Cloudinary upload failed with status ${res.status}`);
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody?.detail || `Cloudinary upload failed with status ${res.status}`);
     } catch (err) {
       console.error("Cloudinary image upload failed", err);
       throw err;
@@ -127,8 +134,10 @@ export default function AdminView({
 
   const handleLocalImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       setIsUploadingImage(true);
+      setUploadError(null);
       compressImage(file, 650, 650, 0.70)
         .then(compressedUrl => uploadToCloudinaryCdn(compressedUrl))
         .then(finalCdnUrl => {
@@ -136,6 +145,7 @@ export default function AdminView({
         })
         .catch(err => {
           console.error("Error processing primary image", err);
+          setUploadError(err?.message || "Failed to upload image. Please try again.");
         })
         .finally(() => {
           setIsUploadingImage(false);
@@ -146,18 +156,23 @@ export default function AdminView({
   const handleMultipleImagesUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
+      const fileList = Array.from(files);
+      e.target.value = '';
       setIsUploadingImage(true);
-      const uploadPromises = Array.from(files).map(async (file: any) => {
+      setUploadError(null);
+      const uploadPromises = fileList.map(async (file: any) => {
         const compressed = await compressImage(file, 650, 650, 0.70);
         return uploadToCloudinaryCdn(compressed);
       });
 
       Promise.all(uploadPromises)
         .then(cdnUrls => {
+          adminGalleryDirtyRef.current = true;
           setProdAdditionalImages(prev => [...prev, ...cdnUrls]);
         })
         .catch(err => {
           console.error("Error processing gallery images", err);
+          setUploadError(err?.message || "Failed to upload gallery images. Please try again.");
         })
         .finally(() => {
           setIsUploadingImage(false);
@@ -387,7 +402,11 @@ export default function AdminView({
   const [prodAdditionalImages, setProdAdditionalImages] = useState<string[]>([]);
 
   // Utility to auto fill form when editing
+  const adminGalleryDirtyRef = useRef(false);
+
   const openFormForEdit = (p: Product) => {
+    adminGalleryDirtyRef.current = false;
+    onEnsureProductGallery?.(p.id);
     setEditingProduct(p);
     setProdName(p.name || '');
     setProdSubtitle(p.subtitle || '');
@@ -414,12 +433,23 @@ export default function AdminView({
     
     setProdFeatures((p.features || []).join('\n'));
     setProdApplications((p.applications || []).join('\n'));
-    setProdImgUrl(p.imageUrl || PRESET_IMAGES[0].value);
+    setProdImgUrl(resolveProductImageUrl(p.imageUrl) || PRESET_IMAGES[0].value);
     setProdAdditionalImages(p.additionalImages || []);
+    setUploadError(null);
+    setFormError(null);
     setIsFormOpen(true);
   };
 
+  useEffect(() => {
+    if (!isFormOpen || !editingProduct || adminGalleryDirtyRef.current) return;
+    const latest = products.find(p => p.id === editingProduct.id);
+    if (latest?.additionalImages && latest.additionalImages.length > 0 && prodAdditionalImages.length === 0) {
+      setProdAdditionalImages(latest.additionalImages);
+    }
+  }, [isFormOpen, editingProduct, products]);
+
   const openFormForNew = () => {
+    adminGalleryDirtyRef.current = false;
     setEditingProduct(null);
     setProdName('');
     setProdSubtitle('High-Performance Process Heater');
@@ -437,21 +467,27 @@ export default function AdminView({
     setProdApplications('Plastic packaging thermoforming\nOven curing modules\nShrink wrap lines');
     setProdImgUrl(PRESET_IMAGES[0].value);
     setProdAdditionalImages([]);
+    setUploadError(null);
+    setFormError(null);
     setIsFormOpen(true);
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingImage || isSavingProduct) return;
 
+    const newId = editingProduct ? editingProduct.id : `custom-${Date.now()}`;
     const generatedSlug = prodName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)+/g, '');
 
     const preparedProduct: Product = {
-      id: editingProduct ? editingProduct.id : `custom-${Date.now()}`,
-      name: prodName,
-      slug: (editingProduct && editingProduct.slug && editingProduct.name === prodName) ? editingProduct.slug : generatedSlug,
+      id: newId,
+      name: prodName.trim(),
+      slug: (editingProduct && editingProduct.slug && editingProduct.name === prodName)
+        ? editingProduct.slug
+        : (generatedSlug || newId.toLowerCase()),
       subtitle: prodSubtitle,
       category: prodCategory,
       description: prodDesc,
@@ -467,24 +503,38 @@ export default function AdminView({
       },
       features: prodFeatures.split('\n').map(x => x.trim()).filter(Boolean),
       applications: prodApplications.split('\n').map(x => x.trim()).filter(Boolean),
-      imageUrl: prodImgUrl,
+      imageUrl: resolveProductImageUrl(prodImgUrl),
       additionalImages: prodAdditionalImages
     };
 
-    if (editingProduct) {
-      if ((editingProduct as any).isStatic) {
-        if (onUpdateProductDetail) {
-          onUpdateProductDetail(editingProduct.id, preparedProduct);
+    setIsSavingProduct(true);
+    setFormError(null);
+    try {
+      let ok: boolean | void = true;
+      if (editingProduct) {
+        if ((editingProduct as any).isStatic) {
+          if (onUpdateProductDetail) {
+            await onUpdateProductDetail(editingProduct.id, preparedProduct);
+          }
+        } else {
+          ok = await onUpdateProduct(preparedProduct);
         }
       } else {
-        onUpdateProduct(preparedProduct);
+        ok = await onAddProduct(preparedProduct);
       }
-    } else {
-      onAddProduct(preparedProduct);
-    }
 
-    setIsFormOpen(false);
-    setEditingProduct(null);
+      if (ok === false) {
+        setFormError('Failed to save product to database. Please check your connection and try again.');
+        return;
+      }
+
+      setIsFormOpen(false);
+      setEditingProduct(null);
+    } catch (err: any) {
+      setFormError(err?.message || 'Unexpected error saving product.');
+    } finally {
+      setIsSavingProduct(false);
+    }
   };
 
   const handleDeleteProductClick = (id: string, name: string) => {
@@ -1082,7 +1132,7 @@ export default function AdminView({
                       <div className="col-span-6 md:col-span-5 flex items-center gap-3">
                         <div className="w-12 h-10 bg-zinc-950 rounded border border-zinc-900 overflow-hidden flex items-center justify-center shrink-0">
                           {prod.imageUrl ? (
-                            <img src={prod.imageUrl} alt={prod.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                            <img src={getCatalogImageUrl(prod.imageUrl, 480)} alt={prod.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                           ) : (
                             <ImageIcon className="w-4 h-4 text-zinc-750" />
                           )}
@@ -1404,32 +1454,47 @@ export default function AdminView({
                       })}
 
                       {/* Custom Upload Card */}
-                      <div
-                        onClick={() => fileInputRef.current?.click()}
-                        className={`p-2 bg-zinc-950 border rounded-lg cursor-pointer transition-all flex flex-col items-center gap-1 hover:border-orange-500/30 group/upload ${
-                          prodImgUrl.startsWith('data:') ? 'border-orange-500 bg-orange-950/10' : 'border-dashed border-zinc-800 bg-[#0a0a0d]'
-                        }`}
-                      >
-                        <div className="w-full aspect-video rounded bg-zinc-900/60 overflow-hidden relative border border-zinc-900 flex items-center justify-center">
-                          {prodImgUrl.startsWith('data:') ? (
-                            <>
-                              <img src={prodImgUrl} alt="Custom User Upload" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                              <div className="absolute top-1 right-1 bg-orange-600 rounded-full p-0.5 text-white">
-                                <Check className="w-2.5 h-2.5" />
-                              </div>
-                            </>
-                          ) : (
-                            <div className="flex flex-col items-center gap-1 text-zinc-500 group-hover/upload:text-orange-400 transition-colors">
-                              <Upload className="w-4 h-4" />
-                              <span className="text-[8px] font-mono">Upload from PC</span>
+                      {(() => {
+                        const isCustomImage = Boolean(prodImgUrl && !PRESET_IMAGES.some(img => img.value === prodImgUrl));
+                        return (
+                          <div
+                            onClick={() => !isUploadingImage && fileInputRef.current?.click()}
+                            className={`p-2 bg-zinc-950 border rounded-lg cursor-pointer transition-all flex flex-col items-center gap-1 hover:border-orange-500/30 group/upload ${
+                              isCustomImage ? 'border-orange-500 bg-orange-950/10' : 'border-dashed border-zinc-800 bg-[#0a0a0d]'
+                            }`}
+                          >
+                            <div className="w-full aspect-video rounded bg-zinc-900/60 overflow-hidden relative border border-zinc-900 flex items-center justify-center">
+                              {isUploadingImage ? (
+                                <div className="flex flex-col items-center gap-1 text-orange-400">
+                                  <RefreshCw className="w-4 h-4 animate-spin" />
+                                  <span className="text-[8px] font-mono">Uploading...</span>
+                                </div>
+                              ) : isCustomImage ? (
+                                <>
+                                  <img src={resolveProductImageUrl(prodImgUrl)} alt="Custom User Upload" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                                  <div className="absolute top-1 right-1 bg-orange-600 rounded-full p-0.5 text-white">
+                                    <Check className="w-2.5 h-2.5" />
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="flex flex-col items-center gap-1 text-zinc-500 group-hover/upload:text-orange-400 transition-colors">
+                                  <Upload className="w-4 h-4" />
+                                  <span className="text-[8px] font-mono">Upload from PC</span>
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                        <span className="text-[8px] font-mono text-center text-zinc-400 truncate w-full">
-                          {prodImgUrl.startsWith('data:') ? 'Custom Photo Loaded' : 'Select local photo from PC'}
-                        </span>
-                      </div>
+                            <span className="text-[8px] font-mono text-center text-zinc-400 truncate w-full">
+                              {isUploadingImage ? 'Uploading to CDN...' : isCustomImage ? 'Custom Photo Loaded' : 'Select local photo from PC'}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
+                    {uploadError && (
+                      <p className="text-[11px] font-mono text-red-400 bg-red-950/20 border border-red-900/40 rounded-lg px-3 py-2">
+                        {uploadError}
+                      </p>
+                    )}
                   </div>
 
                   {/* Multi-Photo Upload and Gallery block */}
@@ -1481,6 +1546,7 @@ export default function AdminView({
                               <button
                                 type="button"
                                 onClick={() => {
+                                  adminGalleryDirtyRef.current = true;
                                   setProdAdditionalImages(prev => prev.filter((_, idx) => idx !== index));
                                 }}
                                 className="p-1 px-2 bg-red-600 hover:bg-red-500 text-white text-[9px] font-mono font-bold rounded flex items-center gap-1 transition-transform scale-95 group-hover/additional:scale-100 cursor-pointer"
@@ -1540,11 +1606,11 @@ export default function AdminView({
                     </div>
 
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-mono uppercase text-zinc-400 font-bold text-orange-400">Live MongoDB Synced Status</label>
+                      <label className="text-xs font-mono uppercase text-zinc-400 font-bold text-orange-400">Live Database Synced Status</label>
                       <input
                         type="text"
                         disabled
-                        value="LIVE DATABASE PERSISTED VIA CLIENT BROWSWER STORAGE"
+                        value="LIVE DATABASE PERSISTED VIA SUPABASE"
                         className="bg-zinc-950/40 border border-zinc-900 rounded-lg p-2.5 text-[10px] font-mono text-zinc-600 cursor-not-allowed"
                       />
                     </div>
@@ -1690,20 +1756,34 @@ export default function AdminView({
                     </div>
                   </div>
 
+                  {formError && (
+                    <div className="p-3 rounded-lg bg-red-950/30 border border-red-500/40 text-xs font-mono text-red-400">
+                      {formError}
+                    </div>
+                  )}
+
                   {/* Actions buttons footer */}
                   <div className="flex justify-end gap-3 pt-4 border-t border-zinc-900 shrink-0">
                     <button
                       type="button"
                       onClick={() => setIsFormOpen(false)}
-                      className="px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-xs font-bold text-zinc-300 uppercase tracking-widest rounded-lg transition-all cursor-pointer"
+                      disabled={isSavingProduct}
+                      className="px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-xs font-bold text-zinc-300 uppercase tracking-widest rounded-lg transition-all cursor-pointer disabled:opacity-50"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="px-6 py-2.5 bg-orange-600 hover:bg-orange-500 text-xs font-bold text-white uppercase tracking-widest rounded-lg shadow-lg transition-all cursor-pointer"
+                      disabled={isUploadingImage || isSavingProduct}
+                      className="px-6 py-2.5 bg-orange-600 hover:bg-orange-500 text-xs font-bold text-white uppercase tracking-widest rounded-lg shadow-lg transition-all cursor-pointer disabled:opacity-50"
                     >
-                      {editingProduct ? 'Save Calibration' : 'Inject Dynamic Element'}
+                      {isUploadingImage
+                        ? 'Uploading Image...'
+                        : isSavingProduct
+                          ? 'Saving Product...'
+                          : editingProduct
+                            ? 'Save Calibration'
+                            : 'Create Product'}
                     </button>
                   </div>
 

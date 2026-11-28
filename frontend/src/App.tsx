@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { TabType, Product } from './types';
 import { PRODUCTS } from './data';
 import { getApiUrl } from './utils/api';
+import { resolveProductImageUrl, preloadProductImages } from './utils/imageUrl';
+import ErrorBoundary from './components/ErrorBoundary';
 import { Helmet } from 'react-helmet-async';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -18,6 +20,75 @@ import PetPreformHeatingApplication from './components/PetPreformHeatingApplicat
 import ThermoformingApplication from './components/ThermoformingApplication';
 import { Flame } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+
+const PRODUCTS_CACHE_KEY = 'heat_one_products_cache_v1';
+
+const normalizeProduct = (raw: any): Product => {
+  const safeName = typeof raw?.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Industrial Heating Element';
+  const rawSlug = typeof raw?.slug === 'string' ? raw.slug.trim().toLowerCase() : '';
+  const fallbackSlug = safeName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)+/g, '');
+  const safeId = typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim() : `product-${fallbackSlug || Date.now()}`;
+  const specs = raw?.specifications && typeof raw.specifications === 'object' ? raw.specifications : {};
+
+  return {
+    ...raw,
+    id: safeId,
+    name: safeName,
+    slug: rawSlug || fallbackSlug || safeId.toLowerCase(),
+    subtitle: typeof raw?.subtitle === 'string' ? raw.subtitle : '',
+    category: raw?.category || 'infrared',
+    description: typeof raw?.description === 'string' ? raw.description : '',
+    longDescription: typeof raw?.longDescription === 'string' ? raw.longDescription : '',
+    specifications: {
+      power: specs.power || '',
+      voltage: specs.voltage || '',
+      diameter: specs.diameter || '',
+      heatedLength: specs.heatedLength || '',
+      maxTemperature: specs.maxTemperature || '',
+      wavelength: specs.wavelength || undefined,
+      material: specs.material || undefined,
+    },
+    features: Array.isArray(raw?.features) ? raw.features : [],
+    applications: Array.isArray(raw?.applications) ? raw.applications : [],
+    imageUrl: resolveProductImageUrl(raw?.imageUrl),
+    additionalImages: Array.isArray(raw?.additionalImages)
+      ? raw.additionalImages.map((img: string) => resolveProductImageUrl(img)).filter(Boolean)
+      : [],
+    order: typeof raw?.order === 'number' ? raw.order : 0,
+  };
+};
+
+const loadCachedProducts = (): Product[] => {
+  try {
+    const raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map(normalizeProduct);
+      }
+    }
+  } catch (e) {
+    console.warn('Could not read products cache:', e);
+  }
+  return PRODUCTS.map(normalizeProduct);
+};
+
+const saveCachedProducts = (items: Product[]) => {
+  try {
+    // Keep primary catalog images cached while skipping bulky base64 gallery arrays so localStorage never overflows
+    const cacheable = items.map(p => ({
+      ...p,
+      imageUrl: p.imageUrl?.startsWith('data:') && p.imageUrl.length > 250000 ? '' : p.imageUrl,
+      additionalImages: (p.additionalImages || []).filter(img => !img.startsWith('data:')),
+    }));
+    localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cacheable));
+  } catch (e) {
+    console.warn('Could not write products cache:', e);
+  }
+};
 
 export default function App() {
   // Land on HomeView by default, which is the rebranded Company Profile details
@@ -49,8 +120,8 @@ export default function App() {
   const [isPetApplicationPath, setIsPetApplicationPath] = useState(() => window.location.pathname.toLowerCase() === '/applications/pet-preform-heating');
   const [isThermoformingApplicationPath, setIsThermoformingApplicationPath] = useState(() => window.location.pathname.toLowerCase() === '/applications/thermoforming');
 
-  // Dynamic products list from MongoDB
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  // Dynamic products list from Supabase with instant localStorage hydration
+  const [products, setProducts] = useState<Product[]>(loadCachedProducts);
   const [loading, setLoading] = useState(true);
 
   const handleTabChange = (tab: TabType) => {
@@ -336,20 +407,64 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isAdminLoggedIn]);
 
-  const fetchProducts = async () => {
+  const loadedGalleryIdsRef = useRef<Set<string>>(new Set());
+
+  const ensureProductGallery = async (productId: string) => {
+    if (!productId || loadedGalleryIdsRef.current.has(productId)) return;
+    loadedGalleryIdsRef.current.add(productId);
     try {
-      const res = await fetch(getApiUrl("/api/products"));
+      const res = await fetch(getApiUrl(`/api/products/${encodeURIComponent(productId)}`));
+      if (!res.ok) return;
       const data = await res.json();
-      if (data.products) {
-        setProducts(data.products);
-        
+      if (data?.product) {
+        const fullProduct = normalizeProduct(data.product);
+        setProducts(prev =>
+          prev.map(p =>
+            p.id === fullProduct.id
+              ? { ...p, ...fullProduct, additionalImages: fullProduct.additionalImages }
+              : p
+          )
+        );
+      }
+    } catch (err) {
+      loadedGalleryIdsRef.current.delete(productId);
+      console.error("Error fetching product gallery:", err);
+    }
+  };
+
+  const fetchProducts = async (forceRefresh: boolean = false) => {
+    try {
+      const res = await fetch(getApiUrl("/api/products?include_gallery=false"), {
+        cache: forceRefresh ? 'no-store' : 'default',
+      });
+      const data = await res.json();
+      if (Array.isArray(data.products)) {
+        const normalizedProducts = data.products.map(normalizeProduct);
+        setProducts(prev => {
+          const prevGalleryMap = new Map<string, string[]>();
+          if (!forceRefresh) {
+            for (const item of prev) {
+              if (loadedGalleryIdsRef.current.has(item.id) && item.additionalImages?.length) {
+                prevGalleryMap.set(item.id, item.additionalImages);
+              }
+            }
+          }
+          return normalizedProducts.map((p: Product) =>
+            prevGalleryMap.has(p.id)
+              ? { ...p, additionalImages: prevGalleryMap.get(p.id) }
+              : p
+          );
+        });
+        saveCachedProducts(normalizedProducts);
+        preloadProductImages(normalizedProducts);
+
         // Reconcile dynamic path with database loaded products synchronously inside the fetch handler
         const path = window.location.pathname.toLowerCase();
         if (path.startsWith('/products/')) {
           const parts = path.split('/');
           if (parts.length > 2 && parts[2]) {
             const slug = parts[2];
-            const found = data.products.find((p: any) => p.slug === slug);
+            const found = normalizedProducts.find((p: Product) => p.slug === slug);
             if (found) {
               setSelectedProductId(found.id);
             }
@@ -364,6 +479,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    preloadProductImages(products);
     fetchProducts();
   }, []);
 
@@ -384,41 +500,74 @@ export default function App() {
     }
   }, [loading, products, selectedProductId]);
 
-  const handleAddProduct = async (newProd: Product) => {
+  const handleAddProduct = async (newProd: Product): Promise<boolean> => {
     try {
+      const normalized = normalizeProduct(newProd);
       const res = await fetch(getApiUrl("/api/products"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newProd),
+        body: JSON.stringify(normalized),
       });
       if (res.ok) {
-        await fetchProducts();
+        const result = await res.json().catch(() => ({}));
+        const createdProduct = normalizeProduct({ ...normalized, id: result.id || normalized.id });
+        loadedGalleryIdsRef.current.add(createdProduct.id);
+        setProducts(prev => {
+          const next = [...prev.filter(p => p.id !== createdProduct.id), createdProduct];
+          saveCachedProducts(next);
+          preloadProductImages(next);
+          return next;
+        });
+        await fetchProducts(true);
+        // Preserve newly created gallery images in state
+        setProducts(prev =>
+          prev.map(p => (p.id === createdProduct.id ? { ...p, additionalImages: createdProduct.additionalImages } : p))
+        );
         setStorageError(null);
+        return true;
       } else {
-        setStorageError("Failed to save product to database.");
+        const errBody = await res.json().catch(() => ({}));
+        setStorageError(errBody?.detail || "Failed to save product to database.");
+        return false;
       }
     } catch (err) {
       console.error("Error adding product:", err);
       setStorageError("Database connection error.");
+      return false;
     }
   };
 
-  const handleUpdateProduct = async (updatedProd: Product) => {
+  const handleUpdateProduct = async (updatedProd: Product): Promise<boolean> => {
     try {
-      const res = await fetch(getApiUrl(`/api/products/${updatedProd.id}`), {
+      const normalized = normalizeProduct(updatedProd);
+      const res = await fetch(getApiUrl(`/api/products/${normalized.id}`), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updatedProd),
+        body: JSON.stringify(normalized),
       });
       if (res.ok) {
-        await fetchProducts();
+        loadedGalleryIdsRef.current.add(normalized.id);
+        setProducts(prev => {
+          const next = prev.map(p => (p.id === normalized.id ? normalized : p));
+          saveCachedProducts(next);
+          preloadProductImages(next);
+          return next;
+        });
+        await fetchProducts(true);
+        setProducts(prev =>
+          prev.map(p => (p.id === normalized.id ? { ...p, additionalImages: normalized.additionalImages } : p))
+        );
         setStorageError(null);
+        return true;
       } else {
-        setStorageError("Failed to update product in database.");
+        const errBody = await res.json().catch(() => ({}));
+        setStorageError(errBody?.detail || "Failed to update product in database.");
+        return false;
       }
     } catch (err) {
       console.error("Error updating product:", err);
       setStorageError("Database connection error.");
+      return false;
     }
   };
 
@@ -432,7 +581,7 @@ export default function App() {
         method: "DELETE",
       });
       if (res.ok) {
-        await fetchProducts();
+        await fetchProducts(true);
         setStorageError(null);
       } else {
         setStorageError("Failed to delete product from database.");
@@ -449,7 +598,7 @@ export default function App() {
         method: "DELETE",
       });
       if (res.ok) {
-        await fetchProducts();
+        await fetchProducts(true);
         setStorageError(null);
       } else {
         setStorageError("Failed to reset database catalog.");
@@ -468,7 +617,7 @@ export default function App() {
         body: JSON.stringify({ product_ids: productIds }),
       });
       if (res.ok) {
-        await fetchProducts();
+        await fetchProducts(true);
         setStorageError(null);
       } else {
         setStorageError("Failed to save new product arrangement.");
@@ -601,6 +750,7 @@ export default function App() {
             loading={loading}
             isAdminLoggedIn={isAdminLoggedIn}
             onUpdateProductDetail={handleUpdateProductDetail}
+            onEnsureProductGallery={ensureProductGallery}
             onNavigateToTab={(tab) => setActiveTab(tab)}
           />
         );
@@ -641,6 +791,7 @@ export default function App() {
             onResetProducts={handleResetProducts}
             onReorderProducts={handleReorderProducts}
             onUpdateProductDetail={handleUpdateProductDetail}
+            onEnsureProductGallery={ensureProductGallery}
             storageError={storageError}
             onClearStorageError={handleClearStorageError}
             adminUsername={adminUsername}
@@ -682,7 +833,9 @@ export default function App() {
 
       {/* Primary tab views container */}
       <main className="flex-grow">
-        {renderActiveTabContent()}
+        <ErrorBoundary>
+          {renderActiveTabContent()}
+        </ErrorBoundary>
       </main>
 
       {/* Unified footer */}

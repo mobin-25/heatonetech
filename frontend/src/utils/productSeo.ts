@@ -151,17 +151,27 @@ const getRecordValue = (product: Product, snakeName: string, camelName: string):
 };
 
 export function getProductSeo(product: Product): ProductSeo {
-  const override = SEO_OVERRIDES[product.slug];
-  const primaryKeyword = getRecordValue(product, 'primary_keyword', 'primaryKeyword') || override?.primaryKeyword || product.name.toLowerCase();
-  const secondaryKeywords = (getRecordValue(product, 'secondary_keywords', 'secondaryKeywords') || override?.secondaryKeywords.join(', '))
+  const safeName = (product?.name || 'Industrial Heating Element').trim();
+  const safeSlug = (product?.slug || '').trim().toLowerCase();
+  const safeDescription = (product?.description || '').trim();
+  const override = safeSlug ? SEO_OVERRIDES[safeSlug] : undefined;
+  const primaryKeyword =
+    getRecordValue(product, 'primary_keyword', 'primaryKeyword') ||
+    override?.primaryKeyword ||
+    safeName.toLowerCase();
+  const secondaryKeywordSource =
+    getRecordValue(product, 'secondary_keywords', 'secondaryKeywords') ||
+    override?.secondaryKeywords?.join(', ') ||
+    '';
+  const secondaryKeywords = secondaryKeywordSource
     .split(',')
     .map(keyword => keyword.trim())
     .filter(Boolean);
-  const defaultDescription = `Heat One Technology manufactures ${product.name} for industrial heating applications. ${product.description} Custom sizes and specifications available.`;
+  const defaultDescription = `Heat One Technology manufactures ${safeName} for industrial heating applications. ${safeDescription} Custom sizes and specifications available.`;
 
   return {
-    title: getRecordValue(product, 'seo_title', 'seoTitle') || override?.title || `${product.name} ${DEFAULT_TITLE_SUFFIX}`,
-    h1: override?.h1 || product.name,
+    title: getRecordValue(product, 'seo_title', 'seoTitle') || override?.title || `${safeName} ${DEFAULT_TITLE_SUFFIX}`,
+    h1: override?.h1 || safeName,
     description: getRecordValue(product, 'seo_description', 'seoDescription') || override?.description || defaultDescription,
     primaryKeyword,
     secondaryKeywords,

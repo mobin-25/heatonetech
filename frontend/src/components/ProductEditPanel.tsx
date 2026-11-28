@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Product, ProductSpec } from '../types';
 import { compressImage } from '../utils/imageCompressor';
 import { getApiUrl } from '../utils/api';
+import { resolveProductImageUrl } from '../utils/imageUrl';
 
 interface ProductEditPanelProps {
   product: Product;
@@ -44,14 +45,28 @@ export default function ProductEditPanel({ product, isOpen, onClose, onSave }: P
   // Images states
   const [imageUrl, setImageUrl] = useState('');
   const [additionalImages, setAdditionalImages] = useState<string[]>([]);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Helpers for lists
   const [newFeature, setNewFeature] = useState('');
   const [newApp, setNewApp] = useState('');
 
-  // Sync state whenever product changes
+  // Sync state whenever panel opens or switches product (without clobbering user edits when gallery hydrates asynchronously)
+  const initializedForRef = React.useRef<string | null>(null);
+  const galleryDirtyRef = React.useRef(false);
+
   useEffect(() => {
-    if (product) {
+    if (!isOpen) {
+      initializedForRef.current = null;
+      galleryDirtyRef.current = false;
+      return;
+    }
+    if (!product) return;
+
+    if (initializedForRef.current !== product.id) {
+      initializedForRef.current = product.id;
+      galleryDirtyRef.current = false;
       setName(product.name || '');
       setSubtitle(product.subtitle || '');
       setCategory(product.category || 'infrared');
@@ -77,8 +92,11 @@ export default function ProductEditPanel({ product, isOpen, onClose, onSave }: P
 
       setFeatures(product.features || []);
       setApplications(product.applications || []);
-      setImageUrl(product.imageUrl || '');
-      setAdditionalImages(product.additionalImages || []);
+      setImageUrl(resolveProductImageUrl(product.imageUrl));
+      setAdditionalImages((product.additionalImages || []).map(resolveProductImageUrl).filter(Boolean));
+      setUploadError(null);
+    } else if (!galleryDirtyRef.current && product.additionalImages && product.additionalImages.length > 0 && additionalImages.length === 0) {
+      setAdditionalImages(product.additionalImages.map(resolveProductImageUrl).filter(Boolean));
     }
   }, [product, isOpen]);
 
@@ -130,29 +148,44 @@ export default function ProductEditPanel({ product, isOpen, onClose, onSave }: P
   };
 
   const handleLocalImageUpload = (e: React.ChangeEvent<HTMLInputElement>, isPrimary: boolean) => {
+    setUploadError(null);
     if (isPrimary) {
       const file = e.target.files?.[0];
+      e.target.value = '';
       if (file) {
+        setIsUploadingImage(true);
         compressImage(file, 550, 550, 0.55)
           .then(uploadToCloudinary)
           .then(setImageUrl)
           .catch(err => {
             console.error("Error uploading primary image to Cloudinary", err);
+            setUploadError(err?.message || "Failed to upload primary image.");
+          })
+          .finally(() => {
+            setIsUploadingImage(false);
           });
       }
     } else {
       const files = e.target.files;
       if (files && files.length > 0) {
-        const compressionPromises = Array.from(files).map((file: any) => {
+        const fileList = Array.from(files);
+        e.target.value = '';
+        setIsUploadingImage(true);
+        const compressionPromises = fileList.map((file: any) => {
           return compressImage(file, 550, 550, 0.55).then(uploadToCloudinary);
         });
 
         Promise.all(compressionPromises)
           .then(compressedUrls => {
+            galleryDirtyRef.current = true;
             setAdditionalImages(prev => [...prev, ...compressedUrls]);
           })
           .catch(err => {
             console.error("Error uploading extra images to Cloudinary", err);
+            setUploadError(err?.message || "Failed to upload gallery image(s).");
+          })
+          .finally(() => {
+            setIsUploadingImage(false);
           });
       }
     }
@@ -181,11 +214,13 @@ export default function ProductEditPanel({ product, isOpen, onClose, onSave }: P
   };
 
   const removeAdditionalImage = (idx: number) => {
+    galleryDirtyRef.current = true;
     setAdditionalImages(additionalImages.filter((_, i) => i !== idx));
   };
 
   const handleAddAdditionalImageUrl = (url: string) => {
     if (url.trim()) {
+      galleryDirtyRef.current = true;
       setAdditionalImages([...additionalImages, url.trim()]);
     }
   };
@@ -421,15 +456,21 @@ export default function ProductEditPanel({ product, isOpen, onClose, onSave }: P
                       <span className="text-[10px] font-mono text-zinc-500">OR UPLOAD LOCAL PICTURE FILE:</span>
                       <label className="px-3.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-[10px] font-mono uppercase text-orange-400 border border-zinc-800 hover:border-orange-500/50 rounded-md transition-all cursor-pointer flex items-center gap-1.5 select-none shrink-0">
                         <Upload className="w-3.5 h-3.5" />
-                        <span>Select File</span>
+                        <span>{isUploadingImage ? 'Uploading...' : 'Select File'}</span>
                         <input 
                           type="file" 
                           accept="image/*"
+                          disabled={isUploadingImage}
                           onChange={(e) => handleLocalImageUpload(e, true)}
                           className="hidden" 
                         />
                       </label>
                     </div>
+                    {uploadError && (
+                      <p className="text-[10px] font-mono text-red-400 bg-red-950/20 border border-red-900/40 rounded px-2.5 py-1.5">
+                        {uploadError}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

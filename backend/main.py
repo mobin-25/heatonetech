@@ -1,10 +1,12 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
-from seed_data import SEED_PRODUCTS
 from supabase import create_client, Client
 import os
+import sys
 import urllib.request
 import urllib.error
 import json
@@ -12,44 +14,45 @@ import random
 import smtplib
 import re
 import datetime
+import hashlib
+import bcrypt
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-# Load environment variables from .env if present
-env_path = os.path.join(os.path.dirname(__file__), ".env")
-if os.path.exists(env_path):
-    with open(env_path, "r") as f:
-        for line in f:
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            if "=" in stripped:
-                k, v = stripped.split("=", 1)
-                if "#" in v:
-                    v = v.split("#", 1)[0].strip()
-                v = v.strip().strip("'").strip('"')
-                os.environ[k.strip()] = v
+BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
+try:
+    from seed_data import SEED_PRODUCTS
+except ImportError:
+    from .seed_data import SEED_PRODUCTS
+
+try:
+    import cloudinary
+    import cloudinary.uploader as cloudinary_uploader
+except ImportError:
+    cloudinary = None
+    cloudinary_uploader = None
+
+# Load environment variables from .env and optional .env.local if present
+for env_filename in (".env", ".env.local"):
+    env_path = os.path.join(BACKEND_DIR, env_filename)
+    if os.path.exists(env_path):
+        with open(env_path, "r") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if "=" in stripped:
+                    k, v = stripped.split("=", 1)
+                    if "#" in v:
+                        v = v.split("#", 1)[0].strip()
+                    v = v.strip().strip("'").strip('"')
+                    os.environ[k.strip()] = v
 
 
-# 1. Initialize the FastAPI app
-app = FastAPI(title="Heat One Technology API")
-
-# --- CORS BLOCK ---
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "https://heatonetechnology.live",
-        "https://www.heatonetechnology.live",
-        "https://heatonetech-6kg5.vercel.app",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000"
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# 2. Set up the Supabase Connection
+# 1. Set up the Supabase Connection
 SUPABASE_URL = os.getenv("SUPABASE_URL", "https://amfsxtgljegkkbkgtwpm.supabase.co")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY", "sb_publishable_QywuvEw3Hd-kPmEns1QuzA_rr_S2oP5")
 
@@ -110,10 +113,11 @@ class AdminLoginModel(BaseModel):
     username: str
     password: str
 
-# Secure Password Hashing helpers
-import hashlib
-import secrets
-import bcrypt
+def _model_to_dict(model: BaseModel) -> dict:
+    if hasattr(model, "model_dump"):
+        return model.model_dump()
+    return model.dict()
+
 
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt()
@@ -318,8 +322,7 @@ def send_inquiry_email(inquiry_data: dict) -> bool:
     return send_email_hub("heatonetechnology@gmail.com", subject, html_body)
 
 
-# 4. Startup event to seed Supabase database if empty
-@app.on_event("startup")
+# 4. Lifespan event to seed Supabase database if empty
 async def seed_db():
     try:
         res = supabase.table("products").select("id").execute()
@@ -343,6 +346,34 @@ async def seed_db():
             print("Successfully seeded admins into Supabase.")
     except Exception as e:
         print(f"[SUPABASE DB SEED] Admins check/seed: {e}")
+
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    await seed_db()
+    yield
+
+
+# Initialize the FastAPI app
+app = FastAPI(title="Heat One Technology API", lifespan=lifespan)
+
+# Compress large JSON responses (e.g. product catalog payloads)
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
+# --- CORS BLOCK ---
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://heatonetechnology.live",
+        "https://www.heatonetechnology.live",
+        "https://heatonetech-6kg5.vercel.app",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000"
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # 5. API Routes for Products
@@ -447,22 +478,32 @@ async def test_email_endpoint():
     return {"status": "failed", "logs": res}
 
 # --- CLOUDINARY IMAGE UPLOADER ENDPOINT ---
-import cloudinary
-import cloudinary.uploader
-
 class ImageUploadPayload(BaseModel):
     image: str
 
 @app.post("/api/upload-image")
 async def upload_image(payload: ImageUploadPayload):
+    if cloudinary is None or cloudinary_uploader is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Cloudinary SDK is not installed on the server. Add 'cloudinary' to requirements.txt."
+        )
+
     cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
     api_key = os.getenv("CLOUDINARY_API_KEY")
     api_secret = os.getenv("CLOUDINARY_API_SECRET")
 
-    if not cloud_name or not api_key or not api_secret:
+    missing = [
+        name for name, val in [
+            ("CLOUDINARY_CLOUD_NAME", cloud_name),
+            ("CLOUDINARY_API_KEY", api_key),
+            ("CLOUDINARY_API_SECRET", api_secret),
+        ] if not val
+    ]
+    if missing:
         raise HTTPException(
-            status_code=400, 
-            detail="Cloudinary is not fully configured yet. Missing CLOUDINARY_CLOUD_NAME."
+            status_code=400,
+            detail=f"Cloudinary is not fully configured yet. Missing {', '.join(missing)}."
         )
 
     try:
@@ -471,7 +512,7 @@ async def upload_image(payload: ImageUploadPayload):
             api_key=api_key,
             api_secret=api_secret
         )
-        upload_result = cloudinary.uploader.upload(
+        upload_result = cloudinary_uploader.upload(
             payload.image,
             folder="heatonetech_products",
             quality="auto:good",
@@ -486,26 +527,117 @@ async def upload_image(payload: ImageUploadPayload):
         raise HTTPException(status_code=500, detail=f"Cloudinary upload error: {str(e)}")
 
 
-@app.get("/api/products")
-async def get_all_products():
+_products_cache = {"data": None, "ts": 0.0, "is_remote_fallback": False}
+_PRODUCTS_CACHE_TTL_SECONDS = 60.0
+
+def invalidate_products_cache():
+    if _products_cache.get("is_remote_fallback"):
+        return
+    _products_cache["data"] = None
+    _products_cache["ts"] = 0.0
+
+def _fetch_remote_fallback_json(path: str):
+    remote_base = os.getenv("REMOTE_FALLBACK_API_URL", "").strip().rstrip("/")
+    if not remote_base:
+        return None
     try:
-        res = supabase.table("products").select("*").order("order", desc=False).execute()
-        if res.data and len(res.data) > 0:
-            return {"products": res.data}
+        req = urllib.request.Request(
+            f"{remote_base}{path}",
+            headers={"User-Agent": "HeatOne-LocalDev/1.0"}
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
     except Exception as e:
-        print(f"[SUPABASE READ WARNING] {e}")
-    # Return static seed products fallback if table not populated
-    return {"products": get_formatted_seed_products()}
+        print(f"[REMOTE FALLBACK WARNING] {path}: {e}")
+        return None
+
+def _generate_product_slug(name: str, fallback_id: str) -> str:
+    slug = re.sub(r'[^a-z0-9]+', '-', (name or "").lower()).strip('-')
+    return slug or fallback_id.lower()
+
+@app.get("/api/products")
+async def get_all_products(include_gallery: bool = True):
+    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+    products_list = None
+
+    if _products_cache["data"] is not None and (
+        _products_cache.get("is_remote_fallback") or (now - _products_cache["ts"]) < _PRODUCTS_CACHE_TTL_SECONDS
+    ):
+        products_list = _products_cache["data"]
+    else:
+        try:
+            res = supabase.table("products").select("*").order("order", desc=False).execute()
+            if res.data and len(res.data) > 0:
+                _products_cache["data"] = res.data
+                _products_cache["ts"] = now
+                _products_cache["is_remote_fallback"] = False
+                products_list = res.data
+        except Exception as e:
+            print(f"[SUPABASE READ WARNING] {e}")
+
+    if products_list is None:
+        remote_data = _fetch_remote_fallback_json("/api/products")
+        if remote_data and isinstance(remote_data.get("products"), list) and len(remote_data["products"]) > 0:
+            _products_cache["data"] = remote_data["products"]
+            _products_cache["ts"] = now
+            _products_cache["is_remote_fallback"] = True
+            products_list = remote_data["products"]
+
+    if products_list is None:
+        # Return static seed products fallback if table not populated
+        products_list = get_formatted_seed_products()
+
+    if not include_gallery:
+        return {
+            "products": [
+                {k: ([] if k == "additionalImages" else v) for k, v in p.items()}
+                for p in products_list
+            ]
+        }
+
+    return {"products": products_list}
+
+@app.get("/api/products/{product_id}")
+async def get_single_product(product_id: str):
+    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+    if _products_cache["data"] is not None and (
+        _products_cache.get("is_remote_fallback") or (now - _products_cache["ts"]) < _PRODUCTS_CACHE_TTL_SECONDS
+    ):
+        for p in _products_cache["data"]:
+            if p.get("id") == product_id or p.get("slug") == product_id:
+                return {"product": p}
+
+    try:
+        res = supabase.table("products").select("*").eq("id", product_id).execute()
+        if res.data and len(res.data) > 0:
+            return {"product": res.data[0]}
+    except Exception as e:
+        print(f"[SUPABASE SINGLE READ WARNING] {e}")
+
+    remote_data = _fetch_remote_fallback_json("/api/products")
+    if remote_data and isinstance(remote_data.get("products"), list):
+        for p in remote_data["products"]:
+            if p.get("id") == product_id or p.get("slug") == product_id:
+                return {"product": p}
+
+    for p in get_formatted_seed_products():
+        if p.get("id") == product_id or p.get("slug") == product_id:
+            return {"product": p}
+
+    raise HTTPException(status_code=404, detail="Product not found")
 
 @app.post("/api/products")
 async def create_product(product: ProductModel):
-    product_dict = product.dict()
+    product_dict = _model_to_dict(product)
     if not product_dict.get("id"):
-        product_dict["id"] = f"product-{int(datetime.datetime.utcnow().timestamp()*1000)}"
+        product_dict["id"] = f"product-{int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000)}"
 
     if not product_dict.get("slug"):
-        name = product_dict.get("name", "")
-        product_dict["slug"] = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        product_dict["slug"] = _generate_product_slug(product_dict.get("name", ""), product_dict["id"])
+
+    product_dict["longDescription"] = product_dict.get("longDescription") or ""
+    product_dict["imageUrl"] = product_dict.get("imageUrl") or ""
+    product_dict["additionalImages"] = product_dict.get("additionalImages") or []
 
     try:
         # Check order
@@ -517,18 +649,28 @@ async def create_product(product: ProductModel):
                 product_dict["order"] = 0
 
         res = supabase.table("products").upsert(product_dict).execute()
+        _products_cache["is_remote_fallback"] = False
+        invalidate_products_cache()
         return {"message": "Product saved successfully", "id": product_dict["id"]}
     except Exception as e:
+        if os.getenv("REMOTE_FALLBACK_API_URL") and _products_cache["data"] is not None:
+            product_dict["order"] = len(_products_cache["data"])
+            _products_cache["data"] = [p for p in _products_cache["data"] if p.get("id") != product_dict["id"]] + [product_dict]
+            _products_cache["is_remote_fallback"] = True
+            return {"message": "Product saved in local preview memory", "id": product_dict["id"]}
         raise HTTPException(status_code=500, detail=f"Supabase write error: {str(e)}")
 
 @app.put("/api/products/{product_id}")
 async def update_product(product_id: str, product: ProductModel):
-    product_dict = product.dict()
+    product_dict = _model_to_dict(product)
     product_dict["id"] = product_id
 
     if not product_dict.get("slug"):
-        name = product_dict.get("name", "")
-        product_dict["slug"] = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        product_dict["slug"] = _generate_product_slug(product_dict.get("name", ""), product_id)
+
+    product_dict["longDescription"] = product_dict.get("longDescription") or ""
+    product_dict["imageUrl"] = product_dict.get("imageUrl") or ""
+    product_dict["additionalImages"] = product_dict.get("additionalImages") or []
 
     try:
         existing = supabase.table("products").select("*").eq("id", product_id).execute()
@@ -536,8 +678,14 @@ async def update_product(product_id: str, product: ProductModel):
             if "order" in existing.data[0] and (product_dict.get("order") is None or product_dict.get("order") == 0):
                 product_dict["order"] = existing.data[0]["order"]
         res = supabase.table("products").upsert(product_dict).execute()
+        _products_cache["is_remote_fallback"] = False
+        invalidate_products_cache()
         return {"message": "Product updated successfully", "id": product_id}
     except Exception as e:
+        if os.getenv("REMOTE_FALLBACK_API_URL") and _products_cache["data"] is not None:
+            _products_cache["data"] = [product_dict if p.get("id") == product_id else p for p in _products_cache["data"]]
+            _products_cache["is_remote_fallback"] = True
+            return {"message": "Product updated in local preview memory", "id": product_id}
         raise HTTPException(status_code=500, detail=f"Supabase update error: {str(e)}")
 
 class ReorderPayload(BaseModel):
@@ -548,16 +696,32 @@ async def reorder_products(payload: ReorderPayload):
     try:
         for index, product_id in enumerate(payload.product_ids):
             supabase.table("products").update({"order": index}).eq("id", product_id).execute()
+        _products_cache["is_remote_fallback"] = False
+        invalidate_products_cache()
         return {"message": "Products reordered successfully"}
     except Exception as e:
+        if os.getenv("REMOTE_FALLBACK_API_URL") and _products_cache["data"] is not None:
+            order_map = {pid: idx for idx, pid in enumerate(payload.product_ids)}
+            _products_cache["data"] = sorted(
+                _products_cache["data"],
+                key=lambda p: order_map.get(p.get("id"), 9999)
+            )
+            _products_cache["is_remote_fallback"] = True
+            return {"message": "Products reordered in local preview memory"}
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.delete("/api/products/{product_id}")
 async def delete_product(product_id: str):
     try:
         res = supabase.table("products").delete().eq("id", product_id).execute()
+        _products_cache["is_remote_fallback"] = False
+        invalidate_products_cache()
         return {"message": "Product deleted successfully"}
     except Exception as e:
+        if os.getenv("REMOTE_FALLBACK_API_URL") and _products_cache["data"] is not None:
+            _products_cache["data"] = [p for p in _products_cache["data"] if p.get("id") != product_id]
+            _products_cache["is_remote_fallback"] = True
+            return {"message": "Product deleted in local preview memory"}
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.delete("/api/products")
@@ -567,6 +731,7 @@ async def reset_products_catalog():
         supabase.table("products").delete().neq("id", "___dummy___").execute()
         seeded = get_formatted_seed_products()
         supabase.table("products").upsert(seeded).execute()
+        invalidate_products_cache()
         return {"message": "Catalog reset to default"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -576,7 +741,10 @@ async def get_all_users():
     try:
         res = supabase.table("users").select("id, email, is_verified, createdAt").execute()
         return {"users": res.data or []}
-    except Exception as e:
+    except Exception:
+        remote_data = _fetch_remote_fallback_json("/api/users")
+        if remote_data and isinstance(remote_data.get("users"), list):
+            return {"users": remote_data["users"]}
         return {"users": []}
 
 
@@ -591,11 +759,18 @@ async def get_all_inquiries(email: Optional[str] = None):
         return {"inquiries": res.data or []}
     except Exception as e:
         print(f"[SUPABASE INQUIRY READ ERROR] {e}")
+        remote_data = _fetch_remote_fallback_json("/api/inquiries")
+        if remote_data and isinstance(remote_data.get("inquiries"), list):
+            inquiries = remote_data["inquiries"]
+            if email:
+                target_email = email.strip().lower()
+                inquiries = [i for i in inquiries if (i.get("email") or "").strip().lower() == target_email]
+            return {"inquiries": inquiries}
         return {"inquiries": []}
 
 @app.post("/api/inquiries")
 async def create_inquiry(inquiry: InquiryModel, background_tasks: BackgroundTasks):
-    inquiry_dict = inquiry.dict()
+    inquiry_dict = _model_to_dict(inquiry)
     inquiry_dict.pop("id", None)
     try:
         res = supabase.table("inquiries").insert(inquiry_dict).execute()
@@ -718,7 +893,7 @@ async def verify_register(data: UserVerifyRegisterModel):
         "email": email,
         "password": password_hash,
         "is_verified": True,
-        "createdAt": datetime.datetime.utcnow().isoformat()
+        "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat()
     }
 
     try:

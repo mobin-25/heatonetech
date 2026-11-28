@@ -6,34 +6,8 @@ import { Search, Flame, Cpu, Filter, Info, ShieldCheck, ShoppingCart, Trash2, Ar
 import { motion, AnimatePresence } from 'motion/react';
 import ProductEditPanel from './ProductEditPanel';
 import { getProductSeo } from '../utils/productSeo';
+import { getCatalogImageUrl, preloadProductImages, resolveProductImageUrl } from '../utils/imageUrl';
 import InfraredHeatersCategory from './InfraredHeatersCategory';
-
-// Import newly generated high craftsmanship product assets
-import imgMicaBand from '../assets/images/mica_band_heater_1780916107291.webp';
-import imgCeramicBand from '../assets/images/ceramic_band_heater_1780916122899.webp';
-import imgCartridge from '../assets/images/cartridge_heater_1780916136779.webp';
-import imgTubular from '../assets/images/tubular_immersion_heater_1780916151815.webp';
-import imgInfrared from '../assets/images/infrared_quartz_heater_1780916164777.webp';
-
-// Premium high-fidelity studio assets matching user specifications exactly
-import imgCeramicBandRef from '../assets/images/ceramic_band_ref_1780920035217.webp';
-import imgStandardBandRef from '../assets/images/standard_band_ref_1780920054390.webp';
-import imgMultiImmersionRef from '../assets/images/multi_immersion_ref_1780920071201.webp';
-import imgImmersionClusterRef from '../assets/images/immersion_cluster_ref_1780920087508.webp';
-import imgFinnedAirRef from '../assets/images/finned_air_ref_1780920106330.webp';
-import imgCeramicIrRef from '../assets/images/ceramic_ir_ref_1780921664369.webp';
-import imgBobbinRef from '../assets/images/bobbin_ref_1780921683173.webp';
-
-const getCatalogImageUrl = (url: string, width: number): string => {
-  const uploadMarker = '/image/upload/';
-  const uploadIndex = url.indexOf(uploadMarker);
-
-  if (uploadIndex === -1 || !url.includes('res.cloudinary.com')) {
-    return url;
-  }
-
-  return `${url.slice(0, uploadIndex + uploadMarker.length)}f_auto,q_auto,w_${width},c_limit/${url.slice(uploadIndex + uploadMarker.length)}`;
-};
 
 export const BROCHURE_PRODUCTS: Product[] = PRODUCTS;
 
@@ -50,6 +24,7 @@ interface ProductsViewProps {
   loading?: boolean;
   isAdminLoggedIn?: boolean;
   onUpdateProductDetail?: (productId: string, updatedProduct: Product) => void;
+  onEnsureProductGallery?: (productId: string) => void;
   onNavigateToTab?: (tab: 'home' | 'products' | 'contact' | 'admin') => void;
 }
 
@@ -65,6 +40,7 @@ export default function ProductsView({
   loading = false,
   isAdminLoggedIn = false,
   onUpdateProductDetail,
+  onEnsureProductGallery,
   onNavigateToTab,
 }: ProductsViewProps) {
   
@@ -111,6 +87,7 @@ export default function ProductsView({
   const [editingProductTarget, setEditingProductTarget] = useState<Product | null>(null);
 
   const handleOpenEditWorkspace = (prod: Product) => {
+    onEnsureProductGallery?.(prod.id);
     setEditingProductTarget(prod);
     setIsEditPanelOpen(true);
   };
@@ -123,6 +100,12 @@ export default function ProductsView({
     setLightboxImage(null);
     window.scrollTo(0, 0);
   }, [viewedProductRaw?.id]);
+
+  useEffect(() => {
+    if (viewedProduct?.id) {
+      onEnsureProductGallery?.(viewedProduct.id);
+    }
+  }, [viewedProduct?.id]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -158,19 +141,27 @@ export default function ProductsView({
     };
   }, [lightboxImage, viewedProduct]);
 
+  const lastAutoOpenedIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    preloadProductImages(ALL_PRODUCTS);
+  }, [ALL_PRODUCTS]);
+
   useEffect(() => {
     if (activeProductId) {
       const found = ALL_PRODUCTS.find(p => p.id === activeProductId);
       if (found) {
         setViewedProduct(found);
-        if (isAdminLoggedIn) {
+        if (isAdminLoggedIn && lastAutoOpenedIdRef.current !== activeProductId) {
+          lastAutoOpenedIdRef.current = activeProductId;
           handleOpenEditWorkspace(found);
         }
       }
     } else {
+      lastAutoOpenedIdRef.current = null;
       setViewedProduct(null);
     }
-  }, [activeProductId]);
+  }, [activeProductId, ALL_PRODUCTS, isAdminLoggedIn]);
 
   const sliderRef = useRef<HTMLDivElement>(null);
   const scrollSlider = (direction: 'left' | 'right') => {
@@ -556,9 +547,10 @@ export default function ProductsView({
                   >
                     {(selectedPhotoOverride || viewedProduct.imageUrl) ? (
                       <img
-                        src={selectedPhotoOverride || viewedProduct.imageUrl}
+                        src={getCatalogImageUrl(selectedPhotoOverride || viewedProduct.imageUrl, 900)}
                         alt={viewedProduct.name}
                         referrerPolicy="no-referrer"
+                        decoding="async"
                         className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-700"
                         id="detail-main-img"
                       />
@@ -612,7 +604,7 @@ export default function ProductsView({
                           }`}
                         >
                           {viewedProduct.imageUrl ? (
-                            <img src={viewedProduct.imageUrl} alt="primary thumb" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                            <img src={getCatalogImageUrl(viewedProduct.imageUrl, 160)} alt="primary thumb" referrerPolicy="no-referrer" decoding="async" className="w-full h-full object-cover" />
                           ) : (
                             <div className="w-full h-full bg-zinc-950 flex items-center justify-center text-zinc-600 font-mono text-[8px]">Primary</div>
                           )}
@@ -629,7 +621,7 @@ export default function ProductsView({
                                 : 'border-zinc-900 opacity-60 hover:opacity-100'
                             }`}
                           >
-                            <img src={img} alt={`supplementary thumb ${idx}`} referrerPolicy="no-referrer" className="w-full h-full object-cover" loading="lazy" />
+                            <img src={getCatalogImageUrl(img, 160)} alt={`supplementary thumb ${idx}`} referrerPolicy="no-referrer" className="w-full h-full object-cover" loading="eager" decoding="async" />
                           </button>
                         ))}
                       </div>
@@ -824,7 +816,7 @@ export default function ProductsView({
                           <div>
                             <div className="aspect-video w-full bg-zinc-950 rounded-lg overflow-hidden border border-zinc-900 flex items-center justify-center mb-4">
                               {rp.imageUrl ? (
-                                <img src={getCatalogImageUrl(rp.imageUrl, 640)} alt={rp.name} className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-500" referrerPolicy="no-referrer" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
+                                <img src={getCatalogImageUrl(rp.imageUrl, 480)} alt={rp.name} className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-500" referrerPolicy="no-referrer" loading="eager" decoding="async" />
                               ) : (
                                 <ImageIcon className="w-6 h-6 text-zinc-850" />
                               )}
@@ -1045,12 +1037,12 @@ export default function ProductsView({
                   <div className="relative h-44 w-full bg-zinc-950 overflow-hidden flex items-center justify-center border-b border-zinc-900">
                     {prod.imageUrl ? (
                       <img 
-                        src={getCatalogImageUrl(prod.imageUrl, 640)} 
+                        src={getCatalogImageUrl(prod.imageUrl, 480)} 
                         alt={prod.name}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
-                        loading={index < 3 ? 'eager' : 'lazy'}
-                        fetchPriority={index < 2 ? 'high' : 'auto'}
+                        loading="eager"
+                        fetchPriority={index < 4 ? 'high' : 'auto'}
                         decoding="async"
                       />
                     ) : (
@@ -1214,7 +1206,7 @@ export default function ProductsView({
                       {/* Product Thumbnail */}
                       <div className="w-24 h-20 bg-zinc-950 rounded-lg border border-zinc-900 overflow-hidden flex items-center justify-center shrink-0">
                         {product.imageUrl ? (
-                          <img src={getCatalogImageUrl(product.imageUrl, 192)} alt={product.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" loading={index < 3 ? 'eager' : 'lazy'} fetchPriority={index < 2 ? 'high' : 'auto'} decoding="async" />
+                          <img src={getCatalogImageUrl(product.imageUrl, 480)} alt={product.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" loading="eager" fetchPriority={index < 4 ? 'high' : 'auto'} decoding="async" />
                         ) : (
                           <ImageIcon className="w-6 h-6 text-zinc-750" />
                         )}
@@ -1856,7 +1848,7 @@ export default function ProductsView({
         {/* Product Customizer Side-Drawer Workspace Panel Overlay */}
         {isEditPanelOpen && editingProductTarget && onUpdateProductDetail && (
           <ProductEditPanel
-            product={editingProductTarget}
+            product={ALL_PRODUCTS.find(p => p.id === editingProductTarget.id) || editingProductTarget}
             isOpen={isEditPanelOpen}
             onClose={() => {
               setIsEditPanelOpen(false);
@@ -1886,7 +1878,7 @@ export default function ProductsView({
                 onClick={(e) => e.stopPropagation()} // Prevent close on clicking image
               >
                 <img
-                  src={lightboxImage}
+                  src={resolveProductImageUrl(lightboxImage)}
                   alt="High Resolution Showcase"
                   referrerPolicy="no-referrer"
                   className="w-[90vw] md:w-[75vw] max-w-3xl h-[45vh] sm:h-[55vh] md:h-[65vh] object-cover rounded-xl border border-zinc-800 shadow-2xl select-text pointer-events-auto"

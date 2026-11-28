@@ -125,7 +125,7 @@ export const PRODUCTS: Product[] = [
       "Rubber coating and drying",
       "Lamination"
     ],
-    "imageUrl": "/src/assets/images/infrared_quartz_heater_1780916164777.webp"
+    "imageUrl": "/images/infrared_quartz_heater_1780916164777.webp"
   },
   {
     "id": "medium-wave-infrared-heater",
@@ -163,7 +163,7 @@ export const PRODUCTS: Product[] = [
       "Industrial ovens",
       "Thermoforming"
     ],
-    "imageUrl": "/src/assets/images/infrared_quartz_heater_1780916164777.webp"
+    "imageUrl": "/images/infrared_quartz_heater_1780916164777.webp"
   },
   {
     "id": "twin-tube-carbon-infrared-heaters",
@@ -201,7 +201,7 @@ export const PRODUCTS: Product[] = [
       "Adhesive curing",
       "Industrial drying"
     ],
-    "imageUrl": "/src/assets/images/infrared_quartz_heater_1780916164777.webp"
+    "imageUrl": "/images/infrared_quartz_heater_1780916164777.webp"
   },
   {
     "id": "ceramic-infrared-heaters",
@@ -238,7 +238,7 @@ export const PRODUCTS: Product[] = [
       "Ovens",
       "Industrial radiant heating"
     ],
-    "imageUrl": "/src/assets/images/ceramic_ir_ref_1780921664369.webp"
+    "imageUrl": "/images/ceramic_ir_ref_1780921664369.webp"
   },
   {
     "id": "bobbin-heaters",
@@ -273,7 +273,7 @@ export const PRODUCTS: Product[] = [
       "Plastic-processing equipment",
       "Localized process heating"
     ],
-    "imageUrl": "/src/assets/images/bobbin_ref_1780921683173.webp"
+    "imageUrl": "/images/bobbin_ref_1780921683173.webp"
   },
   {
     "id": "micro-tubular-heaters",
@@ -311,7 +311,7 @@ export const PRODUCTS: Product[] = [
       "Laboratory equipment",
       "Fluid heating"
     ],
-    "imageUrl": "/src/assets/images/cartridge_heater_1780916136779.webp"
+    "imageUrl": "/images/cartridge_heater_1780916136779.webp"
   },
   {
     "id": "finned-air-heaters",
@@ -347,7 +347,7 @@ export const PRODUCTS: Product[] = [
       "Heating tunnels",
       "Packaging machines"
     ],
-    "imageUrl": "/src/assets/images/finned_air_ref_1780920106330.webp"
+    "imageUrl": "/images/finned_air_ref_1780920106330.webp"
   },
   {
     "id": "standard-band-heaters",
@@ -384,7 +384,7 @@ export const PRODUCTS: Product[] = [
       "Machine barrels",
       "Plastic-processing machinery"
     ],
-    "imageUrl": "/src/assets/images/standard_band_ref_1780920054390.webp"
+    "imageUrl": "/images/standard_band_ref_1780920054390.webp"
   },
   {
     "id": "ceramic-band-heaters",
@@ -420,7 +420,7 @@ export const PRODUCTS: Product[] = [
       "Nozzles",
       "Plastic-processing machinery"
     ],
-    "imageUrl": "/src/assets/images/ceramic_band_ref_1780920035217.webp"
+    "imageUrl": "/images/ceramic_band_ref_1780920035217.webp"
   },
   {
     "id": "high-density-cartridge-heaters",
@@ -457,7 +457,7 @@ export const PRODUCTS: Product[] = [
       "Liquid heating",
       "Gas heating"
     ],
-    "imageUrl": "/src/assets/images/cartridge_heater_1780916136779.webp"
+    "imageUrl": "/images/cartridge_heater_1780916136779.webp"
   },
   {
     "id": "multi-element-immersion-heaters",
@@ -494,7 +494,7 @@ export const PRODUCTS: Product[] = [
       "Washing systems",
       "Cleaning equipment"
     ],
-    "imageUrl": "/src/assets/images/multi_immersion_ref_1780920071201.webp"
+    "imageUrl": "/images/multi_immersion_ref_1780920071201.webp"
   },
   {
     "id": "small-immersion-heater-clusters",
@@ -531,7 +531,7 @@ export const PRODUCTS: Product[] = [
       "Chemical processing",
       "Sterilization equipment"
     ],
-    "imageUrl": "/src/assets/images/immersion_cluster_ref_1780920087508.webp"
+    "imageUrl": "/images/immersion_cluster_ref_1780920087508.webp"
   },
   {
     "id": "quartz-glass-heating-elements",
@@ -569,7 +569,7 @@ export const PRODUCTS: Product[] = [
       "Industrial ovens",
       "Thermoforming"
     ],
-    "imageUrl": "/src/assets/images/infrared_quartz_heater_1780916164777.webp"
+    "imageUrl": "/images/infrared_quartz_heater_1780916164777.webp"
   },
   {
     "id": "ceramic-infrared-panels",
@@ -606,7 +606,7 @@ export const PRODUCTS: Product[] = [
       "Industrial ovens",
       "Surface heating"
     ],
-    "imageUrl": "/src/assets/images/ceramic_ir_ref_1780921664369.webp"
+    "imageUrl": "/images/ceramic_ir_ref_1780921664369.webp"
   },
   {
     "id": "infrared-batch-conveyor-ovens",
@@ -645,7 +645,7 @@ export const PRODUCTS: Product[] = [
       "Food warming",
       "Industrial drying"
     ],
-    "imageUrl": "/src/assets/images/glowing_heater_banner_1780912353211.webp"
+    "imageUrl": "/images/glowing_heater_banner_1780912353211.webp"
   },
   {
     "id": "short-wave-ir-modules",
@@ -682,7 +682,7 @@ export const PRODUCTS: Product[] = [
       "Packaging",
       "Thermoforming"
     ],
-    "imageUrl": "/src/assets/images/infrared_quartz_heater_1780916164777.webp"
+    "imageUrl": "/images/infrared_quartz_heater_1780916164777.webp"
   },
   {
     "id": "medium-wave-ir-heating-modules",
@@ -720,7 +720,7 @@ export const PRODUCTS: Product[] = [
       "Industrial ovens",
       "Surface heating"
     ],
-    "imageUrl": "/src/assets/images/infrared_quartz_heater_1780916164777.webp"
+    "imageUrl": "/images/infrared_quartz_heater_1780916164777.webp"
   },
   {
     "id": "clear-milky-quartz-tubes",
@@ -758,6 +758,6 @@ export const PRODUCTS: Product[] = [
       "Quartz heating elements",
       "Silica immersion heaters"
     ],
-    "imageUrl": "/src/assets/images/infrared_quartz_heater_1780916164777.webp"
+    "imageUrl": "/images/infrared_quartz_heater_1780916164777.webp"
   }
 ];

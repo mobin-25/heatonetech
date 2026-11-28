@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, Flame, MessageSquare, SlidersHorizontal } fro
 import { Helmet } from 'react-helmet-async';
 import { Product } from '../types';
 import { getProductSeo } from '../utils/productSeo';
+import { getCatalogImageUrl } from '../utils/imageUrl';
 
 const INFRARED_SLUGS = [
   'short-wave-infrared-heaters',
@@ -33,9 +34,9 @@ const getProductSummary = (product: Product): string => {
 
 const getSupportedDetails = (product: Product): string[] => {
   const details: string[] = [];
-  if (product.specifications.wavelength) details.push(product.specifications.wavelength);
-  if (product.specifications.power) details.push(product.specifications.power);
-  if (product.specifications.material) details.push(product.specifications.material);
+  if (product.specifications?.wavelength) details.push(product.specifications.wavelength);
+  if (product.specifications?.power) details.push(product.specifications.power);
+  if (product.specifications?.material) details.push(product.specifications.material);
   return details.slice(0, 3);
 };
 
@@ -153,7 +154,7 @@ export default function InfraredHeatersCategory({ products, onSelectProductId, o
                 return (
                   <article key={product.id} className="bg-[#0b0c10] border border-zinc-900 rounded-xl overflow-hidden flex flex-col">
                     <div className="h-40 bg-zinc-950 border-b border-zinc-900 flex items-center justify-center overflow-hidden">
-                      {product.imageUrl ? <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover" loading="lazy" referrerPolicy="no-referrer" /> : <Flame className="w-10 h-10 text-zinc-700" />}
+                      {product.imageUrl ? <img src={getCatalogImageUrl(product.imageUrl, 480)} alt={product.name} className="w-full h-full object-cover" loading="eager" decoding="async" referrerPolicy="no-referrer" /> : <Flame className="w-10 h-10 text-zinc-700" />}
                     </div>
                     <div className="p-5 flex flex-col flex-1">
                       <h3 className="text-lg font-semibold text-white">{product.name}</h3>
