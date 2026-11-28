@@ -21,7 +21,7 @@ import ThermoformingApplication from './components/ThermoformingApplication';
 import { Flame } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
-const PRODUCTS_CACHE_KEY = 'heat_one_products_cache_v1';
+const PRODUCTS_CACHE_KEY = 'heat_one_products_cache_v2';
 
 const normalizeProduct = (raw: any): Product => {
   const safeName = typeof raw?.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Industrial Heating Element';
@@ -73,7 +73,7 @@ const loadCachedProducts = (): Product[] => {
   } catch (e) {
     console.warn('Could not read products cache:', e);
   }
-  return PRODUCTS.map(normalizeProduct);
+  return [];
 };
 
 const saveCachedProducts = (items: Product[]) => {
@@ -437,6 +437,9 @@ export default function App() {
       const res = await fetch(getApiUrl("/api/products?include_gallery=false"), {
         cache: forceRefresh ? 'no-store' : 'default',
       });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = await res.json();
       if (Array.isArray(data.products)) {
         const normalizedProducts = data.products.map(normalizeProduct);
@@ -473,6 +476,7 @@ export default function App() {
       }
     } catch (err) {
       console.error("Error fetching products from database:", err);
+      setProducts(prev => (prev.length > 0 ? prev : PRODUCTS.map(normalizeProduct)));
     } finally {
       setLoading(false);
     }

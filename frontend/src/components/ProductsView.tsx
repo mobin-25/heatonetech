@@ -1171,7 +1171,12 @@ export default function ProductsView({
           
           {/* LEFT: Product Item Cards */}
           <div className="lg:col-span-7 space-y-4" id="products-listings">
-            {filteredProducts.length === 0 ? (
+            {loading && filteredProducts.length === 0 ? (
+              <div className="p-12 text-center bg-[#0b0c0f] border border-zinc-900 rounded-xl" id="products-loading-state">
+                <Flame className="w-10 h-10 text-orange-500 mx-auto mb-3 animate-pulse" />
+                <p className="text-sm text-zinc-400">Loading product catalog from database...</p>
+              </div>
+            ) : filteredProducts.length === 0 ? (
               <div className="p-12 text-center bg-[#0b0c0f] border border-zinc-900 rounded-xl" id="products-empty-state">
                 <Info className="w-10 h-10 text-zinc-600 mx-auto mb-3" />
                 <p className="text-sm text-zinc-400">No thermal products match the active specifications filters.</p>

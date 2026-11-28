@@ -2,9 +2,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 from typing import List, Optional
-from supabase import create_client, Client
+from bson import ObjectId
 import os
 import sys
 import urllib.request
@@ -52,14 +53,18 @@ for env_filename in (".env", ".env.local"):
                     os.environ[k.strip()] = v
 
 
-# 1. Set up the Supabase Connection
-SUPABASE_URL = os.getenv("SUPABASE_URL", "https://amfsxtgljegkkbkgtwpm.supabase.co")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY", "sb_publishable_QywuvEw3Hd-kPmEns1QuzA_rr_S2oP5")
+# 1. Set up the MongoDB Connection
+MONGO_DETAILS = os.getenv("MONGODB_URI", "mongodb://127.0.0.1:27017")
 
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+client = AsyncIOMotorClient(MONGO_DETAILS)
+database = client.heat_one_db
+product_collection = database.get_collection("products")
+inquiry_collection = database.get_collection("inquiries")
+user_collection = database.get_collection("users")
+admin_collection = database.get_collection("admins")
 
 
-# 3. Define Pydantic Models
+# 2. Define Pydantic Models
 class ProductModel(BaseModel):
     id: Optional[str] = None
     name: str
@@ -90,28 +95,35 @@ class InquiryModel(BaseModel):
     topic: Optional[str] = ""
     products: Optional[List[str]] = []
 
+
 class OtpSendModel(BaseModel):
     email: str
+
 
 class OtpVerifyModel(BaseModel):
     email: str
     otp: str
 
+
 class UserRegisterModel(BaseModel):
     email: str
     password: str
+
 
 class UserVerifyRegisterModel(BaseModel):
     email: str
     otp: str
 
+
 class UserLoginModel(BaseModel):
     email: str
     password: str
 
+
 class AdminLoginModel(BaseModel):
     username: str
     password: str
+
 
 def _model_to_dict(model: BaseModel) -> dict:
     if hasattr(model, "model_dump"):
@@ -122,6 +134,7 @@ def _model_to_dict(model: BaseModel) -> dict:
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt()
     return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+
 
 def verify_password(password: str, hashed: str) -> bool:
     try:
@@ -137,15 +150,27 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-# Helper to format seed products for Supabase
+def serialize_doc(doc: dict) -> dict:
+    if not doc:
+        return doc
+    result = dict(doc)
+    result["id"] = str(result.pop("_id", result.get("id", "")))
+    return result
+
+
+def _generate_product_slug(name: str, fallback_id: str) -> str:
+    slug = re.sub(r'[^a-z0-9]+', '-', (name or "").lower()).strip('-')
+    return slug or fallback_id.lower()
+
+
 def get_formatted_seed_products():
     seeded = []
     for index, p in enumerate(SEED_PRODUCTS):
         p_dict = dict(p)
+        p_dict["_id"] = p_dict["id"]
         p_dict["order"] = index
         if not p_dict.get("slug"):
-            name = p_dict.get("name", "")
-            slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+            slug = _generate_product_slug(p_dict.get("name", ""), p_dict["id"])
             if p_dict.get("id") == "brochure-shortwave-ir":
                 slug = "standard-short-wave-infrared-heaters"
             p_dict["slug"] = slug
@@ -193,18 +218,19 @@ def _resend_send(to_email: str, subject: str, html_body: str) -> bool:
         try:
             with urllib.request.urlopen(req, timeout=15) as response:
                 result = json.loads(response.read())
-                print(f"[RESEND] ✅ Email sent successfully from {sender} to {to_email}. ID: {result.get('id')}")
+                print(f"[RESEND] Email sent successfully from {sender} to {to_email}. ID: {result.get('id')}")
                 return True
         except urllib.error.HTTPError as e:
             body = e.read().decode()
-            print(f"[RESEND] ❌ HTTP error {e.code} for sender {sender}: {body}")
+            print(f"[RESEND] HTTP error {e.code} for sender {sender}: {body}")
         except urllib.error.URLError as e:
-            print(f"[RESEND] ❌ URL error (network issue?) for sender {sender}: {e.reason}")
+            print(f"[RESEND] URL error (network issue?) for sender {sender}: {e.reason}")
         except Exception as e:
-            print(f"[RESEND] ❌ Unexpected error for sender {sender}: {repr(e)}")
+            print(f"[RESEND] Unexpected error for sender {sender}: {repr(e)}")
 
-    print("[RESEND] ❌ All Resend sender configurations failed.")
+    print("[RESEND] All Resend sender configurations failed.")
     return False
+
 
 def _smtp_send(to_email: str, subject: str, html_body: str) -> bool:
     """Fallback helper: sends email via Gmail SMTP using credentials in environment or .env."""
@@ -231,15 +257,16 @@ def _smtp_send(to_email: str, subject: str, html_body: str) -> bool:
         else:
             server = smtplib.SMTP(smtp_server, port, timeout=15)
             server.starttls()
-        
+
         server.login(smtp_user, smtp_pass)
         server.sendmail(smtp_user, to_email, msg.as_string())
         server.quit()
-        print(f"[SMTP] ✅ Email sent successfully via SMTP to {to_email}")
+        print(f"[SMTP] Email sent successfully via SMTP to {to_email}")
         return True
     except Exception as e:
-        print(f"[SMTP] ❌ Failed to send email via SMTP to {to_email}: {repr(e)}")
+        print(f"[SMTP] Failed to send email via SMTP to {to_email}: {repr(e)}")
         return False
+
 
 def send_email_hub(to_email: str, subject: str, html_body: str) -> bool:
     if os.getenv("RESEND_API_KEY"):
@@ -290,6 +317,7 @@ def send_otp_email(email: str, otp: str) -> bool:
 
 
 def send_inquiry_email(inquiry_data: dict) -> bool:
+    """Sends inquiry notification email to the admin via Resend."""
     products = inquiry_data.get("products", [])
     attached_prods = ", ".join(products) if isinstance(products, list) else str(products)
 
@@ -322,30 +350,50 @@ def send_inquiry_email(inquiry_data: dict) -> bool:
     return send_email_hub("heatonetechnology@gmail.com", subject, html_body)
 
 
-# 4. Lifespan event to seed Supabase database if empty
+# 3. Lifespan event to seed MongoDB database if empty
 async def seed_db():
     try:
-        res = supabase.table("products").select("id").execute()
-        if not res.data:
-            print("Seeding Supabase database with initial catalog products...")
-            seeded = get_formatted_seed_products()
-            supabase.table("products").upsert(seeded).execute()
-            print(f"Successfully seeded {len(seeded)} products into Supabase.")
-    except Exception as e:
-        print(f"[SUPABASE DB SEED] Products check/seed: {e}")
+        cursor = product_collection.find({})
+        async for doc in cursor:
+            if not doc.get("slug"):
+                name = doc.get("name", "")
+                slug = _generate_product_slug(name, str(doc["_id"]))
+                if doc.get("id") == "brochure-shortwave-ir" or doc.get("_id") == "brochure-shortwave-ir":
+                    slug = "standard-short-wave-infrared-heaters"
+                await product_collection.update_one(
+                    {"_id": doc["_id"]},
+                    {"$set": {"slug": slug}}
+                )
 
-    try:
-        res = supabase.table("admins").select("id").execute()
-        if not res.data:
-            print("Seeding admins into Supabase...")
+        count = await product_collection.count_documents({})
+        if count == 0:
+            print("Seeding MongoDB database with initial catalog products...")
+            seeded = get_formatted_seed_products()
+            await product_collection.insert_many(seeded)
+            print(f"Successfully seeded {len(seeded)} products.")
+        else:
+            missing_order_count = await product_collection.count_documents({"order": {"$exists": False}})
+            if missing_order_count > 0:
+                cursor = product_collection.find({})
+                index = 0
+                async for doc in cursor:
+                    await product_collection.update_one(
+                        {"_id": doc["_id"]},
+                        {"$set": {"order": doc.get("order", index)}}
+                    )
+                    index += 1
+
+        admin_count = await admin_collection.count_documents({})
+        if admin_count == 0:
+            print("Seeding admins into MongoDB...")
             admins_to_seed = [
                 {"username": "salman", "password": hash_password("salman@HOTT2026!")},
-                {"username": "mobin",  "password": hash_password("mobin@HOTT2026!")}
+                {"username": "mobin", "password": hash_password("mobin@HOTT2026!")}
             ]
-            supabase.table("admins").upsert(admins_to_seed).execute()
-            print("Successfully seeded admins into Supabase.")
+            await admin_collection.insert_many(admins_to_seed)
+            print("Successfully seeded admins.")
     except Exception as e:
-        print(f"[SUPABASE DB SEED] Admins check/seed: {e}")
+        print(f"[MONGODB SEED WARNING] {e}")
 
 
 @asynccontextmanager
@@ -376,10 +424,11 @@ app.add_middleware(
 )
 
 
-# 5. API Routes for Products
+# 4. API Routes for Health & Email Test
 @app.get("/")
 async def read_root():
-    return {"message": "Welcome to the Heat One API! The Supabase engine is running."}
+    return {"message": "Welcome to the Heat One API! The engine is running."}
+
 
 @app.get("/test-openapi")
 async def test_openapi():
@@ -389,22 +438,23 @@ async def test_openapi():
         "redoc_url": app.redoc_url
     }
 
+
 @app.get("/api/test-email")
 async def test_email_endpoint():
     res = []
     api_key = os.getenv("RESEND_API_KEY")
     res.append(f"RESEND_API_KEY configured: {bool(api_key)}")
-    
+
     subject = "Test Email - Heat One Technology"
     html_body = "<h3>This is a test email to verify your email configurations.</h3>"
     to_email = "heatonetechnology@gmail.com"
-    
+
     senders = [
         "Heat One Technology <noreply@send.heatonetechnology.live>",
         "Heat One Technology <noreply@heatonetechnology.live>",
         "Heat One Technology <onboarding@resend.dev>"
     ]
-    
+
     resend_worked = False
     if api_key:
         for sender in senders:
@@ -430,14 +480,14 @@ async def test_email_endpoint():
             try:
                 with urllib.request.urlopen(req, timeout=15) as response:
                     result = json.loads(response.read())
-                    res.append(f"✅ Resend Success with sender '{sender}'. ID: {result.get('id')}")
+                    res.append(f"Resend Success with sender '{sender}'. ID: {result.get('id')}")
                     resend_worked = True
                     break
             except urllib.error.HTTPError as e:
                 body = e.read().decode()
-                res.append(f"❌ Resend HTTPError {e.code} for sender '{sender}': {body}")
+                res.append(f"Resend HTTPError {e.code} for sender '{sender}': {body}")
             except Exception as e:
-                res.append(f"❌ Resend Unexpected Error for sender '{sender}': {str(e)}")
+                res.append(f"Resend Unexpected Error for sender '{sender}': {str(e)}")
     else:
         res.append("Skipping Resend (no API key)")
 
@@ -449,7 +499,7 @@ async def test_email_endpoint():
     smtp_pass = os.getenv("SMTP_PASSWORD")
     smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
     smtp_port_str = os.getenv("SMTP_PORT", "587")
-    
+
     if smtp_user and smtp_pass:
         try:
             msg = MIMEMultipart()
@@ -464,22 +514,24 @@ async def test_email_endpoint():
             else:
                 server = smtplib.SMTP(smtp_server, port, timeout=15)
                 server.starttls()
-            
+
             server.login(smtp_user, smtp_pass)
             server.sendmail(smtp_user, to_email, msg.as_string())
             server.quit()
-            res.append("✅ SMTP Success")
+            res.append("SMTP Success")
             return {"status": "success", "logs": res}
         except Exception as e:
-            res.append(f"❌ SMTP Error: {str(e)}")
+            res.append(f"SMTP Error: {str(e)}")
     else:
         res.append("Skipping SMTP (no credentials)")
 
     return {"status": "failed", "logs": res}
 
+
 # --- CLOUDINARY IMAGE UPLOADER ENDPOINT ---
 class ImageUploadPayload(BaseModel):
     image: str
+
 
 @app.post("/api/upload-image")
 async def upload_image(payload: ImageUploadPayload):
@@ -527,65 +579,38 @@ async def upload_image(payload: ImageUploadPayload):
         raise HTTPException(status_code=500, detail=f"Cloudinary upload error: {str(e)}")
 
 
-_products_cache = {"data": None, "ts": 0.0, "is_remote_fallback": False}
+# 5. API Routes for Products (with in-memory cache + optional gallery omission for fast catalog load)
+_products_cache = {"data": None, "ts": 0.0}
 _PRODUCTS_CACHE_TTL_SECONDS = 60.0
 
+
 def invalidate_products_cache():
-    if _products_cache.get("is_remote_fallback"):
-        return
     _products_cache["data"] = None
     _products_cache["ts"] = 0.0
 
-def _fetch_remote_fallback_json(path: str):
-    remote_base = os.getenv("REMOTE_FALLBACK_API_URL", "").strip().rstrip("/")
-    if not remote_base:
-        return None
-    try:
-        req = urllib.request.Request(
-            f"{remote_base}{path}",
-            headers={"User-Agent": "HeatOne-LocalDev/1.0"}
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        print(f"[REMOTE FALLBACK WARNING] {path}: {e}")
-        return None
-
-def _generate_product_slug(name: str, fallback_id: str) -> str:
-    slug = re.sub(r'[^a-z0-9]+', '-', (name or "").lower()).strip('-')
-    return slug or fallback_id.lower()
 
 @app.get("/api/products")
 async def get_all_products(include_gallery: bool = True):
     now = datetime.datetime.now(datetime.timezone.utc).timestamp()
     products_list = None
 
-    if _products_cache["data"] is not None and (
-        _products_cache.get("is_remote_fallback") or (now - _products_cache["ts"]) < _PRODUCTS_CACHE_TTL_SECONDS
-    ):
+    if _products_cache["data"] is not None and (now - _products_cache["ts"]) < _PRODUCTS_CACHE_TTL_SECONDS:
         products_list = _products_cache["data"]
     else:
         try:
-            res = supabase.table("products").select("*").order("order", desc=False).execute()
-            if res.data and len(res.data) > 0:
-                _products_cache["data"] = res.data
+            products = []
+            cursor = product_collection.find({}).sort("order", 1)
+            async for document in cursor:
+                products.append(serialize_doc(document))
+            if products:
+                _products_cache["data"] = products
                 _products_cache["ts"] = now
-                _products_cache["is_remote_fallback"] = False
-                products_list = res.data
+                products_list = products
         except Exception as e:
-            print(f"[SUPABASE READ WARNING] {e}")
+            print(f"[MONGODB READ WARNING] {e}")
 
     if products_list is None:
-        remote_data = _fetch_remote_fallback_json("/api/products")
-        if remote_data and isinstance(remote_data.get("products"), list) and len(remote_data["products"]) > 0:
-            _products_cache["data"] = remote_data["products"]
-            _products_cache["ts"] = now
-            _products_cache["is_remote_fallback"] = True
-            products_list = remote_data["products"]
-
-    if products_list is None:
-        # Return static seed products fallback if table not populated
-        products_list = get_formatted_seed_products()
+        products_list = [serialize_doc(p) for p in get_formatted_seed_products()]
 
     if not include_gallery:
         return {
@@ -597,73 +622,71 @@ async def get_all_products(include_gallery: bool = True):
 
     return {"products": products_list}
 
+
 @app.get("/api/products/{product_id}")
 async def get_single_product(product_id: str):
     now = datetime.datetime.now(datetime.timezone.utc).timestamp()
-    if _products_cache["data"] is not None and (
-        _products_cache.get("is_remote_fallback") or (now - _products_cache["ts"]) < _PRODUCTS_CACHE_TTL_SECONDS
-    ):
+    if _products_cache["data"] is not None and (now - _products_cache["ts"]) < _PRODUCTS_CACHE_TTL_SECONDS:
         for p in _products_cache["data"]:
             if p.get("id") == product_id or p.get("slug") == product_id:
                 return {"product": p}
 
     try:
-        res = supabase.table("products").select("*").eq("id", product_id).execute()
-        if res.data and len(res.data) > 0:
-            return {"product": res.data[0]}
+        doc = await product_collection.find_one({"$or": [{"_id": product_id}, {"slug": product_id}]})
+        if doc:
+            return {"product": serialize_doc(doc)}
     except Exception as e:
-        print(f"[SUPABASE SINGLE READ WARNING] {e}")
-
-    remote_data = _fetch_remote_fallback_json("/api/products")
-    if remote_data and isinstance(remote_data.get("products"), list):
-        for p in remote_data["products"]:
-            if p.get("id") == product_id or p.get("slug") == product_id:
-                return {"product": p}
-
-    for p in get_formatted_seed_products():
-        if p.get("id") == product_id or p.get("slug") == product_id:
-            return {"product": p}
+        print(f"[MONGODB SINGLE READ WARNING] {e}")
 
     raise HTTPException(status_code=404, detail="Product not found")
+
 
 @app.post("/api/products")
 async def create_product(product: ProductModel):
     product_dict = _model_to_dict(product)
-    if not product_dict.get("id"):
-        product_dict["id"] = f"product-{int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000)}"
+    if product_dict.get("id"):
+        product_dict["_id"] = product_dict["id"]
+    else:
+        generated_id = f"product-{int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000)}"
+        product_dict["_id"] = generated_id
+        product_dict["id"] = generated_id
 
     if not product_dict.get("slug"):
-        product_dict["slug"] = _generate_product_slug(product_dict.get("name", ""), product_dict["id"])
+        product_dict["slug"] = _generate_product_slug(product_dict.get("name", ""), str(product_dict["_id"]))
 
     product_dict["longDescription"] = product_dict.get("longDescription") or ""
     product_dict["imageUrl"] = product_dict.get("imageUrl") or ""
     product_dict["additionalImages"] = product_dict.get("additionalImages") or []
 
     try:
-        # Check order
+        existing = await product_collection.find_one({"_id": product_dict["_id"]})
+        if existing:
+            if "order" in existing and (product_dict.get("order") is None or product_dict.get("order") == 0):
+                product_dict["order"] = existing["order"]
+            await product_collection.replace_one({"_id": product_dict["_id"]}, product_dict)
+            invalidate_products_cache()
+            return {"message": "Product updated successfully", "id": str(product_dict["_id"])}
+
         if product_dict.get("order") is None or product_dict.get("order") == 0:
-            existing = supabase.table("products").select("order").order("order", desc=True).limit(1).execute()
-            if existing.data and len(existing.data) > 0:
-                product_dict["order"] = (existing.data[0].get("order") or 0) + 1
+            cursor = product_collection.find({}).sort("order", -1).limit(1)
+            max_order_doc = await cursor.to_list(1)
+            if max_order_doc:
+                product_dict["order"] = max_order_doc[0].get("order", 0) + 1
             else:
                 product_dict["order"] = 0
 
-        res = supabase.table("products").upsert(product_dict).execute()
-        _products_cache["is_remote_fallback"] = False
+        new_product = await product_collection.insert_one(product_dict)
         invalidate_products_cache()
-        return {"message": "Product saved successfully", "id": product_dict["id"]}
+        return {"message": "Product added successfully", "id": str(new_product.inserted_id)}
     except Exception as e:
-        if os.getenv("REMOTE_FALLBACK_API_URL") and _products_cache["data"] is not None:
-            product_dict["order"] = len(_products_cache["data"])
-            _products_cache["data"] = [p for p in _products_cache["data"] if p.get("id") != product_dict["id"]] + [product_dict]
-            _products_cache["is_remote_fallback"] = True
-            return {"message": "Product saved in local preview memory", "id": product_dict["id"]}
-        raise HTTPException(status_code=500, detail=f"Supabase write error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.put("/api/products/{product_id}")
 async def update_product(product_id: str, product: ProductModel):
     product_dict = _model_to_dict(product)
-    product_dict["id"] = product_id
+    product_dict.pop("id", None)
+    product_dict["_id"] = product_id
 
     if not product_dict.get("slug"):
         product_dict["slug"] = _generate_product_slug(product_dict.get("name", ""), product_id)
@@ -673,134 +696,144 @@ async def update_product(product_id: str, product: ProductModel):
     product_dict["additionalImages"] = product_dict.get("additionalImages") or []
 
     try:
-        existing = supabase.table("products").select("*").eq("id", product_id).execute()
-        if existing.data and len(existing.data) > 0:
-            if "order" in existing.data[0] and (product_dict.get("order") is None or product_dict.get("order") == 0):
-                product_dict["order"] = existing.data[0]["order"]
-        res = supabase.table("products").upsert(product_dict).execute()
-        _products_cache["is_remote_fallback"] = False
-        invalidate_products_cache()
-        return {"message": "Product updated successfully", "id": product_id}
+        existing = await product_collection.find_one({"_id": product_id})
+        if existing:
+            if "order" in existing and (product_dict.get("order") is None or product_dict.get("order") == 0):
+                product_dict["order"] = existing["order"]
+            await product_collection.replace_one({"_id": product_id}, product_dict)
+            invalidate_products_cache()
+            return {"message": "Product updated successfully", "id": product_id}
+        else:
+            if product_dict.get("order") is None or product_dict.get("order") == 0:
+                cursor = product_collection.find({}).sort("order", -1).limit(1)
+                max_order_doc = await cursor.to_list(1)
+                if max_order_doc:
+                    product_dict["order"] = max_order_doc[0].get("order", 0) + 1
+                else:
+                    product_dict["order"] = 0
+            await product_collection.insert_one(product_dict)
+            invalidate_products_cache()
+            return {"message": "Product created successfully", "id": product_id}
     except Exception as e:
-        if os.getenv("REMOTE_FALLBACK_API_URL") and _products_cache["data"] is not None:
-            _products_cache["data"] = [product_dict if p.get("id") == product_id else p for p in _products_cache["data"]]
-            _products_cache["is_remote_fallback"] = True
-            return {"message": "Product updated in local preview memory", "id": product_id}
-        raise HTTPException(status_code=500, detail=f"Supabase update error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 class ReorderPayload(BaseModel):
     product_ids: List[str]
+
 
 @app.post("/api/products/reorder")
 async def reorder_products(payload: ReorderPayload):
     try:
         for index, product_id in enumerate(payload.product_ids):
-            supabase.table("products").update({"order": index}).eq("id", product_id).execute()
-        _products_cache["is_remote_fallback"] = False
+            await product_collection.update_one(
+                {"_id": product_id},
+                {"$set": {"order": index}}
+            )
         invalidate_products_cache()
         return {"message": "Products reordered successfully"}
     except Exception as e:
-        if os.getenv("REMOTE_FALLBACK_API_URL") and _products_cache["data"] is not None:
-            order_map = {pid: idx for idx, pid in enumerate(payload.product_ids)}
-            _products_cache["data"] = sorted(
-                _products_cache["data"],
-                key=lambda p: order_map.get(p.get("id"), 9999)
-            )
-            _products_cache["is_remote_fallback"] = True
-            return {"message": "Products reordered in local preview memory"}
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.delete("/api/products/{product_id}")
 async def delete_product(product_id: str):
     try:
-        res = supabase.table("products").delete().eq("id", product_id).execute()
-        _products_cache["is_remote_fallback"] = False
+        result = await product_collection.delete_one({"_id": product_id})
+        if result.deleted_count == 0:
+            raise HTTPException(status_code=404, detail="Product not found")
         invalidate_products_cache()
         return {"message": "Product deleted successfully"}
+    except HTTPException:
+        raise
     except Exception as e:
-        if os.getenv("REMOTE_FALLBACK_API_URL") and _products_cache["data"] is not None:
-            _products_cache["data"] = [p for p in _products_cache["data"] if p.get("id") != product_id]
-            _products_cache["is_remote_fallback"] = True
-            return {"message": "Product deleted in local preview memory"}
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.delete("/api/products")
 async def reset_products_catalog():
     try:
-        # Delete all products
-        supabase.table("products").delete().neq("id", "___dummy___").execute()
+        await product_collection.delete_many({})
         seeded = get_formatted_seed_products()
-        supabase.table("products").upsert(seeded).execute()
+        await product_collection.insert_many(seeded)
         invalidate_products_cache()
         return {"message": "Catalog reset to default"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.get("/api/users")
 async def get_all_users():
+    users = []
     try:
-        res = supabase.table("users").select("id, email, is_verified, createdAt").execute()
-        return {"users": res.data or []}
-    except Exception:
-        remote_data = _fetch_remote_fallback_json("/api/users")
-        if remote_data and isinstance(remote_data.get("users"), list):
-            return {"users": remote_data["users"]}
-        return {"users": []}
+        cursor = user_collection.find({})
+        async for document in cursor:
+            doc = serialize_doc(document)
+            doc.pop("password", None)
+            users.append(doc)
+        return {"users": users}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # 6. API Routes for Inquiries
 @app.get("/api/inquiries")
 async def get_all_inquiries(email: Optional[str] = None):
+    inquiries = []
     try:
-        query = supabase.table("inquiries").select("*")
+        query = {}
         if email:
-            query = query.eq("email", email.strip())
-        res = query.order("createdAt", desc=True).execute()
-        return {"inquiries": res.data or []}
+            query["email"] = email.strip()
+        cursor = inquiry_collection.find(query).sort("_id", -1)
+        async for document in cursor:
+            inquiries.append(serialize_doc(document))
+        return {"inquiries": inquiries}
     except Exception as e:
-        print(f"[SUPABASE INQUIRY READ ERROR] {e}")
-        remote_data = _fetch_remote_fallback_json("/api/inquiries")
-        if remote_data and isinstance(remote_data.get("inquiries"), list):
-            inquiries = remote_data["inquiries"]
-            if email:
-                target_email = email.strip().lower()
-                inquiries = [i for i in inquiries if (i.get("email") or "").strip().lower() == target_email]
-            return {"inquiries": inquiries}
+        print(f"Database error: {e}")
         return {"inquiries": []}
+
 
 @app.post("/api/inquiries")
 async def create_inquiry(inquiry: InquiryModel, background_tasks: BackgroundTasks):
     inquiry_dict = _model_to_dict(inquiry)
     inquiry_dict.pop("id", None)
     try:
-        res = supabase.table("inquiries").insert(inquiry_dict).execute()
-        inserted_id = "unknown"
-        if res.data and len(res.data) > 0:
-            inserted_id = res.data[0].get("id", "unknown")
-            inquiry_dict["id"] = str(inserted_id)
+        new_inquiry = await inquiry_collection.insert_one(inquiry_dict)
+        inquiry_dict["id"] = str(new_inquiry.inserted_id)
 
         background_tasks.add_task(send_inquiry_email, inquiry_dict)
 
         return {
             "status": "success",
             "message": "Inquiry submitted successfully.",
-            "inquiry_id": str(inserted_id)
+            "inquiry_id": str(new_inquiry.inserted_id)
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Inquiry save error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.delete("/api/inquiries/{inquiry_id}")
 async def delete_inquiry(inquiry_id: str):
     try:
-        supabase.table("inquiries").delete().eq("id", inquiry_id).execute()
+        query = {"_id": inquiry_id}
+        try:
+            query = {"$or": [{"_id": inquiry_id}, {"_id": ObjectId(inquiry_id)}]}
+        except Exception:
+            pass
+        result = await inquiry_collection.delete_one(query)
+        if result.deleted_count == 0:
+            raise HTTPException(status_code=404, detail="Inquiry not found")
         return {"message": "Inquiry deleted successfully"}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.delete("/api/inquiries")
 async def clear_all_inquiries():
     try:
-        supabase.table("inquiries").delete().neq("id", "___dummy___").execute()
+        await inquiry_collection.delete_many({})
         return {"message": "Inquiry ledger cleared successfully"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -810,6 +843,7 @@ async def clear_all_inquiries():
 #  OTP VERIFICATION SYSTEM
 # ─────────────────────────────────────────────
 otp_store = {}
+
 
 @app.post("/api/otp/send")
 async def send_otp(data: OtpSendModel):
@@ -827,10 +861,11 @@ async def send_otp(data: OtpSendModel):
 
     return response_payload
 
+
 @app.post("/api/otp/verify")
 async def verify_otp(data: OtpVerifyModel):
     email = data.email.strip()
-    otp   = data.otp.strip()
+    otp = data.otp.strip()
 
     stored = otp_store.get(email)
     if stored and stored == otp:
@@ -845,22 +880,18 @@ async def verify_otp(data: OtpVerifyModel):
 # ─────────────────────────────────────────────
 unverified_users = {}
 
+
 @app.post("/api/auth/register")
 async def register_user(data: UserRegisterModel):
-    email    = data.email.strip().lower()
+    email = data.email.strip().lower()
     password = data.password.strip()
 
     if len(password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters long.")
 
-    try:
-        existing = supabase.table("users").select("id").eq("email", email).execute()
-        if existing.data and len(existing.data) > 0:
-            raise HTTPException(status_code=400, detail="An account with this email address already exists.")
-    except HTTPException:
-        raise
-    except Exception:
-        pass
+    existing = await user_collection.find_one({"email": email})
+    if existing:
+        raise HTTPException(status_code=400, detail="An account with this email address already exists.")
 
     code = f"{random.randint(100000, 999999)}"
     otp_store[email] = code
@@ -876,10 +907,11 @@ async def register_user(data: UserRegisterModel):
 
     return payload
 
+
 @app.post("/api/auth/verify-register")
 async def verify_register(data: UserVerifyRegisterModel):
     email = data.email.strip().lower()
-    otp   = data.otp.strip()
+    otp = data.otp.strip()
 
     stored_otp = otp_store.get(email)
     if not stored_otp or stored_otp != otp:
@@ -897,7 +929,7 @@ async def verify_register(data: UserVerifyRegisterModel):
     }
 
     try:
-        supabase.table("users").insert(new_user).execute()
+        await user_collection.insert_one(new_user)
         if email in otp_store:
             del otp_store[email]
         if email in unverified_users:
@@ -910,56 +942,37 @@ async def verify_register(data: UserVerifyRegisterModel):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database insert error: {str(e)}")
 
+
 @app.post("/api/auth/login")
 async def login_user(data: UserLoginModel):
-    email    = data.email.strip().lower()
+    email = data.email.strip().lower()
     password = data.password.strip()
 
-    try:
-        res = supabase.table("users").select("*").eq("email", email).execute()
-        if not res.data or len(res.data) == 0:
-            raise HTTPException(status_code=401, detail="Invalid email or password.")
+    user = await user_collection.find_one({"email": email})
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-        user = res.data[0]
-        if not verify_password(password, user["password"]):
-            raise HTTPException(status_code=401, detail="Invalid email or password.")
+    if not verify_password(password, user["password"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-        return {
-            "status": "success",
-            "message": "Authentication successful.",
-            "user": {"email": email}
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "status": "success",
+        "message": "Authentication successful.",
+        "user": {"email": email}
+    }
+
 
 @app.post("/api/admin/login")
 async def login_admin(data: AdminLoginModel):
     username = data.username.strip()
     password = data.password.strip()
 
-    # Hardcoded admin emergency fallback if DB not populated yet
-    if username in ["salman", "mobin"]:
-        expected_pass = "salman@HOTT2026!" if username == "salman" else "mobin@HOTT2026!"
-        if password == expected_pass:
-            return {
-                "status": "success",
-                "message": "Admin authentication successful.",
-                "username": username
-            }
+    admin = await admin_collection.find_one({"username": username})
+    if not admin or not verify_password(password, admin["password"]):
+        raise HTTPException(status_code=401, detail="Invalid Tech ID or security Passkey code.")
 
-    try:
-        res = supabase.table("admins").select("*").eq("username", username).execute()
-        if res.data and len(res.data) > 0:
-            admin = res.data[0]
-            if verify_password(password, admin["password"]):
-                return {
-                    "status": "success",
-                    "message": "Admin authentication successful.",
-                    "username": username
-                }
-    except Exception as e:
-        print(f"[ADMIN AUTH DB NOTICE] {e}")
-
-    raise HTTPException(status_code=401, detail="Invalid Tech ID or security Passkey code.")
+    return {
+        "status": "success",
+        "message": "Admin authentication successful.",
+        "username": username
+    }
